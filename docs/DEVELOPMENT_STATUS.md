@@ -86,6 +86,16 @@
 - `Players.MaxPlayers` is still 60: scripts cannot set it and the MCP token lacks `universe.place:write`. Set Server
   Size to 8 in Game Settings > Places (or the Creator Dashboard). `PlotService.Start` warns while it is higher.
 
+## Haircut minigame UI pass (verified in Studio playtest, 2026-12-14)
+- Tool buttons show an emoji icon (`HaircutConfig` tool `Icon`, replaces `Short`), the tool's accent `Color`
+  (icon disc + bottom strip, highlight), a key badge and a name that shrinks to fit. No image assets.
+- All panel text auto-fits (`TextScaled` + max size). Header band, gradients, coloured progress bar.
+- Timing bar draws the real scoring bands: green zone, gold "Perfect" strip (`Timing.PerfectFraction`).
+- Camera: three-quarter front-side view of the customer's head (chair back no longer blocks it), side picked by
+  raycast for room, tilted so the head sits above the panel.
+- Checked: screenshots before/after tool pick, full cut paid $15, camera restored, unit tests 16/16.
+- Not checked: mobile/small screens (panel scales via UIScale), emoji look on other platforms.
+
 ## Blocked on user (Studio)
 1. Plugins > Manage Plugins > Rojo: allow script injection, then connect Rojo to `localhost:34872`.
 2. Workspace > `PlayerScriptsUseInputActionSystem` = Enabled (scripts cannot set it).

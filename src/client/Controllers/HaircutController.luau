@@ -12,6 +12,7 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared") :: any
 local BusinessMath = require(Shared.Utilities.BusinessMath)
 local Format = require(Shared.Utilities.Format)
+local HaircutConfig = require(Shared.Config.HaircutConfig)
 local Network = require(Shared.Network.Network)
 local Theme = require(Shared.Constants.Theme)
 local InputActions = require(script.Parent.Parent.Input.InputActions)
@@ -31,7 +32,7 @@ local SECTION_NAMES: { [string]: string } = {
 local TOOL_KEYS = { Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three, Enum.KeyCode.Four, Enum.KeyCode.Five, Enum.KeyCode.Six, Enum.KeyCode.Seven }
 
 type StageView = { Hint: string, Tool: string?, ToolName: string?, Sections: { string }, Optional: boolean }
-type ToolView = { Id: string, Name: string, Short: string }
+type ToolView = { Id: string, Name: string }
 
 type Session = {
 	Id: string,
@@ -124,6 +125,16 @@ local function button(parent: Instance, props: { [string]: any }, text: string, 
 	return b
 end
 
+-- Shrinks text to fit its box (never above `max`) instead of overflowing.
+local function fit(l: TextLabel | TextButton, max: number)
+	l.TextScaled = true
+	create("UITextSizeConstraint", { MaxTextSize = max, MinTextSize = 8 }, l)
+end
+
+local function gradient(parent: Instance, top: Color3, bottom: Color3)
+	create("UIGradient", { Color = ColorSequence.new(top, bottom), Rotation = 90 }, parent)
+end
+
 local function build()
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 	gui = create("ScreenGui", {
@@ -139,27 +150,37 @@ local function build()
 		Name = "Panel",
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.new(0.5, 0, 1, -16),
-		Size = UDim2.fromOffset(600, 314),
-		BackgroundColor3 = colors.Background,
+		Size = UDim2.fromOffset(600, 336),
+		BackgroundColor3 = Color3.new(1, 1, 1),
 		BackgroundTransparency = 0.04,
 		Visible = false,
 	}, gui)
 	corner(panel, 14)
-	create("UIStroke", { Color = colors.Gold, Transparency = 0.4, Thickness = 1.5 }, panel)
+	gradient(panel, colors.Panel, colors.Background)
+	create("UIStroke", { Color = colors.Gold, Transparency = 0.2, Thickness = 2 }, panel)
 	scale = create("UIScale", {}, panel)
 
-	titleLabel = label(panel, { Size = UDim2.new(1, -24, 0, 26), Position = UDim2.fromOffset(12, 10), TextXAlignment = Enum.TextXAlignment.Left }, 20, true, colors.Gold)
-	stageLabel = label(panel, { Size = UDim2.new(1, -24, 0, 20), Position = UDim2.fromOffset(12, 38), TextXAlignment = Enum.TextXAlignment.Left, RichText = true }, 16, true, colors.Text)
-	sectionsLabel = label(panel, { Size = UDim2.new(1, -24, 0, 18), Position = UDim2.fromOffset(12, 58), TextXAlignment = Enum.TextXAlignment.Left, RichText = true }, 14, false, colors.TextMuted)
+	-- Header band
+	local header = create("Frame", { Size = UDim2.new(1, 0, 0, 44), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0 }, panel)
+	corner(header, 14)
+	gradient(header, Color3.fromRGB(70, 56, 30), Color3.fromRGB(44, 38, 28))
+	titleLabel = label(header, { Size = UDim2.new(1, -24, 0, 28), Position = UDim2.fromOffset(12, 8), TextXAlignment = Enum.TextXAlignment.Left }, 20, true, colors.Gold)
+	fit(titleLabel, 20)
+
+	stageLabel = label(panel, { Size = UDim2.new(1, -24, 0, 20), Position = UDim2.fromOffset(12, 50), TextXAlignment = Enum.TextXAlignment.Left, RichText = true }, 16, true, colors.Text)
+	fit(stageLabel, 16)
+	sectionsLabel = label(panel, { Size = UDim2.new(1, -24, 0, 18), Position = UDim2.fromOffset(12, 72), TextXAlignment = Enum.TextXAlignment.Left, RichText = true }, 14, false, colors.TextMuted)
+	fit(sectionsLabel, 14)
 
 	-- Overall progress
-	local progress = create("Frame", { Size = UDim2.new(1, -24, 0, 6), Position = UDim2.fromOffset(12, 80), BackgroundColor3 = colors.PanelLight, BorderSizePixel = 0 }, panel)
-	corner(progress, 3)
-	progressFill = create("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = colors.Gold, BorderSizePixel = 0 }, progress)
-	corner(progressFill, 3)
+	local progress = create("Frame", { Size = UDim2.new(1, -24, 0, 8), Position = UDim2.fromOffset(12, 94), BackgroundColor3 = colors.PanelLight, BorderSizePixel = 0 }, panel)
+	corner(progress, 4)
+	progressFill = create("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0 }, progress)
+	corner(progressFill, 4)
+	create("UIGradient", { Color = ColorSequence.new(colors.Success, colors.Gold) }, progressFill)
 
-	-- Tool tray
-	trayFrame = create("Frame", { Size = UDim2.new(1, -24, 0, 64), Position = UDim2.fromOffset(12, 108), BackgroundTransparency = 1 }, panel)
+	-- Tool tray (STEP badges sit above the buttons)
+	trayFrame = create("Frame", { Size = UDim2.new(1, -24, 0, 78), Position = UDim2.fromOffset(12, 122), BackgroundTransparency = 1 }, panel)
 	create("UIListLayout", {
 		FillDirection = Enum.FillDirection.Horizontal,
 		HorizontalAlignment = Enum.HorizontalAlignment.Center,
@@ -167,24 +188,35 @@ local function build()
 		SortOrder = Enum.SortOrder.LayoutOrder,
 	}, trayFrame)
 
-	instructionLabel = label(panel, { Size = UDim2.new(1, -24, 0, 20), Position = UDim2.fromOffset(12, 178), TextXAlignment = Enum.TextXAlignment.Center }, 15, true, colors.Text)
+	instructionLabel = label(panel, { Size = UDim2.new(1, -24, 0, 20), Position = UDim2.fromOffset(12, 208), TextXAlignment = Enum.TextXAlignment.Center }, 15, true, colors.Text)
+	fit(instructionLabel, 15)
 
-	-- Timing bar
-	bar = create("Frame", { Name = "TimingBar", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 204), Size = UDim2.fromOffset(520, 26), BackgroundColor3 = colors.PanelLight, BorderSizePixel = 0 }, panel)
+	-- Timing bar: the green zone scores, the gold strip in its middle is Perfect.
+	bar = create("Frame", { Name = "TimingBar", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 234), Size = UDim2.fromOffset(520, 28), BackgroundColor3 = colors.PanelLight, BorderSizePixel = 0 }, panel)
 	corner(bar, 8)
-	zone = create("Frame", { Name = "Zone", AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromScale(0.2, 1), Position = UDim2.fromScale(0.5, 0), BackgroundColor3 = colors.Gold, BackgroundTransparency = 0.25, BorderSizePixel = 0 }, bar)
+	create("UIStroke", { Color = colors.Background, Thickness = 2 }, bar)
+	zone = create("Frame", { Name = "Zone", AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromScale(0.2, 1), Position = UDim2.fromScale(0.5, 0), BackgroundColor3 = colors.Success, BackgroundTransparency = 0.15, BorderSizePixel = 0 }, bar)
 	corner(zone, 6)
-	marker = create("Frame", { Name = "Marker", AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.new(0, 6, 1, 10), Position = UDim2.fromScale(0, 0.5), BackgroundColor3 = colors.Text, BorderSizePixel = 0, ZIndex = 3 }, bar)
+	local perfect = create("Frame", { Name = "Perfect", AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromScale(HaircutConfig.Timing.PerfectFraction, 1), Position = UDim2.fromScale(0.5, 0), BackgroundColor3 = colors.Gold, BorderSizePixel = 0 }, zone)
+	corner(perfect, 4)
+	marker = create("Frame", { Name = "Marker", AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.new(0, 6, 1, 12), Position = UDim2.fromScale(0, 0.5), BackgroundColor3 = colors.Text, BorderSizePixel = 0, ZIndex = 3 }, bar)
 	corner(marker, 3)
+	create("UIStroke", { Color = colors.Background, Thickness = 1.5 }, marker)
 
-	feedbackLabel = label(panel, { AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromOffset(240, 26), Position = UDim2.new(0.5, 0, 0, 174), TextTransparency = 1, ZIndex = 4 }, 22, true, colors.Success)
+	feedbackLabel = label(panel, { AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromOffset(240, 26), Position = UDim2.new(0.5, 0, 0, 204), TextTransparency = 1, ZIndex = 4 }, 22, true, colors.Success)
 
 	-- Action row
-	cutButton = button(panel, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 242), Size = UDim2.fromOffset(220, Theme.MinTouchTarget + 6) }, "CUT  [Space / A]", colors.Success)
-	skipButton = button(panel, { Position = UDim2.new(1, -172, 0, 246), Size = UDim2.fromOffset(160, Theme.MinTouchTarget) }, "Skip finish  [F]", colors.Info)
-	cancelButton = button(panel, { Position = UDim2.fromOffset(12, 246), Size = UDim2.fromOffset(130, Theme.MinTouchTarget) }, "Stop  [Q]", colors.Danger)
-	skipButton.TextSize = 15
-	cancelButton.TextSize = 15
+	cutButton = button(panel, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 272), Size = UDim2.fromOffset(220, Theme.MinTouchTarget + 6) }, "✂️  CUT  [Space / A]", colors.Success)
+	skipButton = button(panel, { Position = UDim2.new(1, -172, 0, 276), Size = UDim2.fromOffset(160, Theme.MinTouchTarget) }, "⏭  Skip finish  [F]", colors.Info)
+	cancelButton = button(panel, { Position = UDim2.fromOffset(12, 276), Size = UDim2.fromOffset(130, Theme.MinTouchTarget) }, "✋  Stop  [Q]", colors.Danger)
+	for _, b in { cutButton, skipButton, cancelButton } do
+		create("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6) }, b)
+		gradient(b, Color3.new(1, 1, 1), Color3.fromRGB(190, 190, 190)) -- light-to-dark shade over the button colour
+		create("UIStroke", { Color = colors.Background, Thickness = 1.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b)
+	end
+	fit(cutButton, 18)
+	fit(skipButton, 15)
+	fit(cancelButton, 15)
 
 	-- Result card
 	resultPanel = create("Frame", {
@@ -192,15 +224,17 @@ local function build()
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.42),
 		Size = UDim2.fromOffset(380, 150),
-		BackgroundColor3 = colors.Background,
+		BackgroundColor3 = Color3.new(1, 1, 1),
 		BackgroundTransparency = 0.04,
 		Visible = false,
 	}, gui)
 	corner(resultPanel, 14)
-	create("UIStroke", { Color = colors.Gold, Transparency = 0.3, Thickness = 1.5 }, resultPanel)
+	gradient(resultPanel, colors.Panel, colors.Background)
+	create("UIStroke", { Color = colors.Gold, Transparency = 0.2, Thickness = 2 }, resultPanel)
 	create("UIScale", {}, resultPanel)
 	resultTitle = label(resultPanel, { Size = UDim2.new(1, -24, 0, 34), Position = UDim2.fromOffset(12, 12) }, 26, true, colors.Gold)
 	resultBody = label(resultPanel, { Size = UDim2.new(1, -24, 1, -56), Position = UDim2.fromOffset(12, 48), TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top }, 16, false, colors.Text)
+	fit(resultBody, 16)
 end
 
 local function updateScale()
@@ -225,10 +259,10 @@ local function flash(text: string, color: Color3)
 	feedbackLabel.Text = text
 	feedbackLabel.TextColor3 = color
 	feedbackLabel.TextTransparency = 0
-	feedbackLabel.Position = UDim2.new(0.5, 0, 0, 164)
+	feedbackLabel.Position = UDim2.new(0.5, 0, 0, 194)
 	TweenService:Create(feedbackLabel, TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 		TextTransparency = 1,
-		Position = UDim2.new(0.5, 0, 0, 150),
+		Position = UDim2.new(0.5, 0, 0, 180),
 	}):Play()
 end
 
@@ -270,21 +304,19 @@ end
 
 local function refreshTray(s: Session)
 	local requiredIndex = requiredTool(s)
+	local picking = not s.ToolSelected
 	for index, b in toolButtons do
+		local accent = HaircutConfig.ToolsById[s.Tray[index].Id]
 		local highlighted = index == highlightIndex
-		b.BackgroundColor3 = if highlighted then colors.Gold else colors.PanelLight
-		b.TextColor3 = if highlighted then colors.Background else colors.Text
+		b.BackgroundColor3 = if highlighted and accent then accent.Color:Lerp(colors.Background, 0.25) else colors.PanelLight
 		local stroke = b:FindFirstChild("Required")
 		if stroke and stroke:IsA("UIStroke") then
-			stroke.Enabled = index == requiredIndex and not s.ToolSelected
+			stroke.Enabled = index == requiredIndex and picking
 		end
-	end
-	local picking = not s.ToolSelected
-	trayFrame.Visible = true
-	for _, b in toolButtons do
 		b.Active = picking
 		b.AutoButtonColor = picking
 	end
+	trayFrame.Visible = true
 end
 
 local function render()
@@ -320,7 +352,7 @@ local function render()
 	end
 	local needIndex, needName = requiredTool(s)
 	instructionLabel.Text = if s.ToolSelected
-		then "Cut when the marker is inside the gold zone!"
+		then "Cut while the marker is in the green zone. Gold = Perfect!"
 		elseif needIndex then string.format("Pick the %s  [%d]", needName or "?", needIndex)
 		else "Pick the right tool for this step"
 	bar.Visible = s.ToolSelected
@@ -335,10 +367,23 @@ local function buildTray(s: Session)
 	end
 	table.clear(toolButtons)
 	for index, tool in s.Tray do
-		local b = button(trayFrame, { Size = UDim2.fromOffset(70, 62), LayoutOrder = index }, "", colors.PanelLight)
-		b.RichText = true
-		b.TextSize = 13
-		b.Text = string.format('<font size="20"><b>%s</b></font>\n%s  [%d]', tool.Short, tool.Name, index)
+		local info = HaircutConfig.ToolsById[tool.Id]
+		local accent = if info then info.Color else colors.Gold
+		local b = button(trayFrame, { Size = UDim2.fromOffset(74, 78), LayoutOrder = index }, "", colors.PanelLight)
+		-- Accent strip along the bottom in the tool's colour.
+		local strip = create("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 5), BackgroundColor3 = accent, BorderSizePixel = 0 }, b)
+		corner(strip, 3)
+		-- Icon on a soft circle of the tool's colour.
+		local disc = create("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 6), Size = UDim2.fromOffset(38, 38), BackgroundColor3 = accent, BackgroundTransparency = 0.55, BorderSizePixel = 0 }, b)
+		corner(disc, 19)
+		local icon = label(disc, { Size = UDim2.fromScale(1, 1), Text = if info then info.Icon else "?" }, 22, false, colors.Text)
+		fit(icon, 24)
+		-- Name always fits: shrinks rather than overflowing the button.
+		local name = label(b, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 48), Size = UDim2.new(1, -8, 0, 16), Text = tool.Name }, 13, true, colors.Text)
+		fit(name, 13)
+		-- Keyboard shortcut badge.
+		local key = label(b, { Position = UDim2.fromOffset(4, 3), Size = UDim2.fromOffset(16, 16), Text = tostring(index), BackgroundTransparency = 0.2, BackgroundColor3 = colors.Background }, 11, true, colors.Gold)
+		corner(key, 4)
 		-- Gold outline on the tool the current step needs (toggled in refreshTray).
 		create("UIStroke", { Name = "Required", Color = colors.Gold, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Enabled = false }, b)
 		-- Which steps use this tool, e.g. "STEP 1 · 3".
@@ -349,11 +394,13 @@ local function buildTray(s: Session)
 			end
 		end
 		if #steps > 0 then
-			label(b, {
+			local badge = label(b, {
 				Size = UDim2.new(1, 0, 0, 14),
 				Position = UDim2.fromOffset(0, -16),
 				TextXAlignment = Enum.TextXAlignment.Center,
-			}, 11, true, colors.Gold).Text = "STEP " .. table.concat(steps, " · ")
+				Text = "STEP " .. table.concat(steps, " · "),
+			}, 11, true, colors.Gold)
+			fit(badge, 11)
 		end
 		b.Activated:Connect(function()
 			highlightIndex = index
@@ -377,9 +424,30 @@ local function focusCamera(head: BasePart?)
 	local headCF = head.CFrame
 	local look = Vector3.new(headCF.LookVector.X, 0, headCF.LookVector.Z).Unit
 	local right = Vector3.new(headCF.RightVector.X, 0, headCF.RightVector.Z).Unit
-	local eye = head.Position - look * 3.6 + right * 2.6 + Vector3.new(0, 2.2, 0)
+	local target = head.Position + Vector3.new(0, 0.35, 0) -- middle of head + hair
+
+	-- Three-quarter view from the front-side (the chair back blocks the view from behind). Use whichever
+	-- side has more room, and pull in before a wall or mirror.
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { head.Parent :: Instance, Players.LocalPlayer.Character :: Instance }
+	local best, bestRoom = target, -1
+	for _, side in { 1, -1 } do
+		local offset = right * side * 4.2 + look * 2.2 + Vector3.new(0, 0.6, 0)
+		local hit = workspace:Raycast(target, offset, params)
+		local room = if hit then (hit.Position - target).Magnitude - 0.5 else offset.Magnitude
+		if room > bestRoom then
+			best, bestRoom = target + offset.Unit * math.max(room, 2), room
+		end
+	end
+
+	-- Tilt down so the head sits in the middle of the screen space above the haircut panel.
+	local viewport = camera.ViewportSize
+	local covered = math.clamp((panel.AbsoluteSize.Y + 16) / math.max(viewport.Y, 1), 0, 0.7)
+	local headY = (1 - covered) / 2 -- fraction of screen height from the top
+	local tilt = math.atan((1 - 2 * headY) * math.tan(math.rad(camera.FieldOfView / 2)))
 	TweenService:Create(camera, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		CFrame = CFrame.lookAt(eye, head.Position + Vector3.new(0, 0.3, 0)),
+		CFrame = CFrame.lookAt(best, target) * CFrame.Angles(-tilt, 0, 0),
 	}):Play()
 end
 

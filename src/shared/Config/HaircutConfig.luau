@@ -6,11 +6,14 @@
 export type Tool = {
 	Id: string,
 	Name: string,
-	Short: string, -- 1-3 character glyph for the tool button
+	Icon: string, -- emoji shown on the tool button (no image assets)
+	Color: Color3, -- accent colour of the tool button
 	CutLength: number?, -- hair length a hit leaves behind (0..1); nil = styling tool (no length change)
 	Effect: string?, -- "Style" | "Volume" | "Wash" for styling tools
 	Hint: string, -- what this step of the cut is about, shown instead of naming the tool
 }
+
+local rgb = Color3.fromRGB
 
 export type Stage = {
 	Tool: string,
@@ -19,13 +22,13 @@ export type Stage = {
 }
 
 local tools: { Tool } = {
-	{ Id = "Clippers", Name = "Clippers", Short = "CL", CutLength = 0.35, Hint = "Take the length down" },
-	{ Id = "Trimmers", Name = "Trimmers", Short = "TR", CutLength = 0.18, Hint = "Blend and sharpen the lines" },
-	{ Id = "Scissors", Name = "Scissors", Short = "SC", CutLength = 0.6, Hint = "Shape and texture the length" },
-	{ Id = "Razor", Name = "Razor", Short = "RZ", CutLength = 0.04, Hint = "Clean, close finish" },
-	{ Id = "Comb", Name = "Comb", Short = "CB", Effect = "Style", Hint = "Neaten and style" },
-	{ Id = "Dryer", Name = "Hair Dryer", Short = "DR", Effect = "Volume", Hint = "Dry it and add volume" },
-	{ Id = "Shampoo", Name = "Shampoo", Short = "SH", Effect = "Wash", Hint = "Wash and lather" },
+	{ Id = "Clippers", Name = "Clippers", Icon = "⚡", Color = rgb(80, 140, 225), CutLength = 0.35, Hint = "Take the length down" },
+	{ Id = "Trimmers", Name = "Trimmers", Icon = "📏", Color = rgb(150, 105, 220), CutLength = 0.18, Hint = "Blend and sharpen the lines" },
+	{ Id = "Scissors", Name = "Scissors", Icon = "✂️", Color = rgb(225, 150, 60), CutLength = 0.6, Hint = "Shape and texture the length" },
+	{ Id = "Razor", Name = "Razor", Icon = "🪒", Color = rgb(210, 75, 75), CutLength = 0.04, Hint = "Clean, close finish" },
+	{ Id = "Comb", Name = "Comb", Icon = "💇", Color = rgb(225, 100, 165), Effect = "Style", Hint = "Neaten and style" },
+	{ Id = "Dryer", Name = "Hair Dryer", Icon = "💨", Color = rgb(70, 185, 205), Effect = "Volume", Hint = "Dry it and add volume" },
+	{ Id = "Shampoo", Name = "Shampoo", Icon = "🧴", Color = rgb(80, 175, 110), Effect = "Wash", Hint = "Wash and lather" },
 }
 
 local toolsById: { [string]: Tool } = {}

@@ -378,7 +378,7 @@ function HaircutService.RequestStart(player: Player, station: StationService.Sta
 	local tray = {}
 	for _, toolId in HaircutConfig.TrayOrder do
 		local tool = HaircutConfig.ToolsById[toolId]
-		table.insert(tray, { Id = tool.Id, Name = tool.Name, Short = tool.Short })
+		table.insert(tray, { Id = tool.Id, Name = tool.Name })
 	end
 	Network.Event("HaircutStarted"):FireClient(player, session.Id, {
 		ServiceName = service.Name,
