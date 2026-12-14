@@ -1,6 +1,6 @@
 # Development Status
 
-**Current milestone:** M1 (Phase 2 - Customers & Haircuts): code written, **not yet synced or run in Studio**
+**Current milestone:** M1 (Phase 2 - Customers & Haircuts): done and playtested in Studio; next is M2 (Phase 3 - equipment store, build mode)
 **Data schema version:** 1 (unchanged; M1 adds no saved fields)
 
 ## Verified in Studio (M0 playtest, Phase 1 code)
@@ -9,7 +9,7 @@
 - O key opens the shop (toast + HUD switch to SHOP OPEN). Shop exterior and interior render.
 - DataStore unavailable (place unpublished): in-memory fallback used. **Persistence not verified.**
 
-## Written for M1, not yet run
+## Written for M1 (now verified, see the edge-case playtest below)
 - Spawn now faces the shop (PlotService fix for M0 finding).
 - ShopService: markers (entrance, desk, sidewalk), ShopReady/ShopRemoving signals, owner-only prompt tagging.
 - StationService (atomic chair reservation, barber claim, owner-only Start Haircut prompt).
@@ -25,6 +25,15 @@
 - Client: HaircutController (tool tray, timing bar, keyboard/gamepad/touch), TutorialController (card + highlight),
   PromptController (hides other owners' prompts), HUD toggle migrated to the Input Action System.
 - Studio-only TestBridge (`ServerStorage.BarberTestBridge`) and 6 new unit tests (15 total).
+
+## M1 edge-case playtest (verified in Studio, 2026-12-14)
+Run through `BarberTestBridge` (new Studio-only command `SetPatience`). Details in `docs/TESTING.md`.
+- Pass: full loop, customer cap, one chair / two customers, FIFO queue, queue full, patience walkouts,
+  closing mid-flow, respawn mid-haircut, leaving mid-haircut, double payment and bad amounts.
+- Also run by three fake-player agents (speedrunner, button masher, bored new player): no exploit, crash or stuck state.
+- Not run: second player cannot greet/start (needs a 2-player local server, see TESTING.md).
+- Open UX notes from those runs: no hint to press Start Haircut again after Q cancels; nothing points a new
+  player at the first customer; no goal after the tutorial until the equipment store (M2) exists.
 
 ## Detailed shop building (verified in Studio playtest)
 - `src/server/Builders/`: `BuildKit` (part/text/light helpers), `ShopProps` (reusable furniture and fixtures),
@@ -119,12 +128,12 @@
 4. Game Settings > Places: set Server Size (Players.MaxPlayers) to 8.
 
 ## Known limitations / risks
-- None of the M1 code has executed yet: expect first-run fixes (sit heights, hair placement, path quality).
 - Barber is frozen during a cut via WalkSpeed/JumpHeight = 0; revisit if the Character Controller Library is adopted.
 - Client reports hit accuracy (0..1); server caps timing and too-fast sessions, so a cheat only improves tips/rating, never price.
 - Tutorial greet window is 180 s; tutorial customer never walks out.
 - Shop visuals are primitive placeholders. Scenery only exists at runtime.
-- `Players.MaxPlayers` must be set manually (<= `PlotCount`); currently 60 on the published place.
+- `Players.MaxPlayers` must be set manually (<= `PlotCount`); the published place is 8, but Studio playtests still report 60.
+- Studio playtests with API access read and write the live DataStore: test cash and tutorial changes land in the real save.
 
 ## Important paths
 - Server entry: `src/server/Bootstrap.server.luau` (service order there)
@@ -133,6 +142,7 @@
 - Config: `src/shared/Config/`
 
 ## Next tasks
-1. Sync via Rojo, playtest M1 with TestBridge + screenshots: full customer loop, queue, walkout, double-pay attempt,
-   two customers one chair, leaving mid-haircut, closing mid-flow, second player cannot greet/start.
-2. Fix first-run issues, then M2 (equipment store, build mode).
+1. Run the 2-player ownership test (TESTING.md M1 #10).
+2. Fixes from the 2026-12-14 audit: final save lost when the last player leaves (DataService), separate Studio
+   DataStore, nearest-only hair building (HairController), Skip should advance one stage.
+3. M2 (equipment store, build mode).

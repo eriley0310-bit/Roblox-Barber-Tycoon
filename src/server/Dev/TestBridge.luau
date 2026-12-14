@@ -169,6 +169,14 @@ local commands: { [string]: (...any) -> any } = {
 		end
 		return true
 	end,
+	-- Shortens every current customer's patience so the real walkout path runs in seconds.
+	SetPatience = function(userId, seconds)
+		assert(type(seconds) == "number" and seconds > 0, "bad args")
+		for _, customer in CustomerService.GetCustomers(playerFor(userId)) do
+			customer.Patience = customer.Waited + seconds
+		end
+		return true
+	end,
 	SetTutorialStep = function(userId, step)
 		local player = playerFor(userId)
 		local data = DataService.GetData(player)

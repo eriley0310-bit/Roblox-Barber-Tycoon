@@ -1,15 +1,17 @@
 # Testing
 
 ## What has actually been done
-- **No Roblox Studio or Luau toolchain was available** in the authoring environment (an attempt to fetch the Luau analyzer
-  was blocked), so **nothing has been executed, type-checked or linted**. The code was reviewed by reading only.
-- Treat every item below as **NOT RUN** until you tick it.
+- Unit tests run in Studio during Play (17/17 on 2026-12-14). Manual rows below say RUN with a date when checked;
+  anything without one is NOT RUN.
+- Gameplay tests are driven through the Studio-only `ServerStorage.BarberTestBridge` (see CLAUDE.md).
+- Studio playtests with API access use the live DataStore, so test runs change the tester's real save.
 
-## Automated (pure logic) - NOT RUN
+## Automated (pure logic)
 `require(game.ServerScriptService.Server.Tests.UnitTests).Run()` in the server command bar during Play.
-Covers: Format, Validate, TableUtil, Signal, Migrations, DefaultData, config consistency.
+Covers: Format, Validate, TableUtil, Signal, Migrations, DefaultData, config consistency, stage plans, satisfaction
+and business maths, customer state machine, tutorial config, hair strands/fades, plot ring layout.
 
-## Manual checklist - Phase 1 (all NOT RUN)
+## Manual checklist - Phase 1 (NOT RUN unless marked)
 
 | # | Scenario | Expected |
 | --- | --- | --- |
@@ -28,8 +30,27 @@ Covers: Format, Validate, TableUtil, Signal, Migrations, DefaultData, config con
 | 13 | Mobile emulator | HUD scales, buttons >= 48px, nothing off-screen |
 | 15 | Scenery after pressing Play | Plots in a circle facing a central plaza (paths, benches, trees, fountain, 4 equipment shop buildings), ring road with sidewalks and crossings, forest and hills outside the ring, no ground flicker. **RUN 2026-12-14: pass** (screenshots) |
 | 16 | Scenery on a low-end phone / emulator | Acceptable framerate; if not, reduce `WorldConfig.Forest.Rows` and `Hills.Count` |
-| 14 | Economy via command bar (`EconomyService.Spend/Earn`) | Negative/zero/fractional/NaN rejected; insufficient funds rejected; duplicate key rejected; ledger entries have unique ids |
+| 14 | Economy via command bar (`EconomyService.Spend/Earn`) | Negative/zero/fractional/NaN rejected; insufficient funds rejected; duplicate key rejected; ledger entries have unique ids. **RUN 2026-12-14: pass** (via TestBridge Earn/Spend) |
+
+
+## Manual checklist - M1 customers & haircuts (edge cases, RUN 2026-12-14 unless noted)
+Shop has 1 chair and 3 waiting seats; `MaxCustomersPerShop` = 6.
+
+| # | Scenario | Expected | Result |
+| --- | --- | --- | --- |
+| 1 | Full visit: arrive, greet, seat, haircut, pay, review, leave | Paid once (+tip), reputation moves, customer despawns | Pass ($15/$16 paid, ledger +1 per payment) |
+| 2 | Spawn 8 customers at once | Only 6 exist | Pass (7th/8th refused) |
+| 3 | Two customers want the one chair | Exactly one reserves it, the rest queue | Pass |
+| 4 | Queue full | Extra customers go home ("TooBusy"); new arrivals turned away at the door | Pass |
+| 5 | Chair frees up | Head of queue (first to join) gets it; newcomers join at the back | Pass |
+| 6 | Patience runs out (`SetPatience` 3 s) | Queued customers leave, -0.6 reputation each; seated customer drains at half speed; chair, prompt and queue cleared | Pass |
+| 7 | Close the shop mid-flow | Running haircut finishes and pays; customers already inside are served; new arrivals turn back | Pass |
+| 8 | Character reset mid-haircut | Session cancelled when the old character is removed (~5 s); movement restored; customer stays seated; haircut can restart | Pass |
+| 9 | Owner leaves mid-haircut (Kick) | Shop destroyed, customers despawned, no warnings or errors | Pass |
+| 10 | Second player tries to greet / start / open another owner's shop | Refused; other owners' prompts hidden | NOT RUN: needs Test > Clients and Servers, 2 players. Server checks read in code |
+| 11 | Double payment: same idempotency key twice; replay Hit/Skip/Cancel after the cut | Second payment `DuplicatePayment`; cash, ledger and served count unchanged | Pass |
+| 12 | Bad amounts (0, -5, 1.5, NaN, 1e12, inf) and overspend | `InvalidAmount` / `InsufficientFunds` | Pass |
+| 13 | Client exploits (wrong/old session ids, junk values, 40-hit burst, Skip on required steps) | Ignored, rate limited, no errors | Pass (fake-player agent run) |
 
 ## Required scenarios not yet applicable
-Haircut disconnects, duplicate service payment, station/customer claim races, pathfinding failure, furniture blocking,
-employee removal, campaign expiry: arrive with Phases 2-5.
+Pathfinding failure, furniture blocking, employee removal, campaign expiry: arrive with Phases 3-5.
