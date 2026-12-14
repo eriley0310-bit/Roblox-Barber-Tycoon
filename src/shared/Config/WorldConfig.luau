@@ -24,21 +24,48 @@ return table.freeze({
 		Up = "",
 	}),
 
+	-- Town layout: ShopConfig.PlotCount plots evenly spaced on a circle, fronts facing the centre. Inward from
+	-- the plots run the outer sidewalk, the ring road, the inner sidewalk and then the central plaza.
+	-- PlotService and WorldService read this; shop and customer code only ever work in plot-local space.
+	Ring = table.freeze({
+		PlotRadius = 140, -- town centre -> plot centre (keep >= ~125 so neighbouring plots never touch)
+		SidewalkWidth = 6, -- outer (plot side) and inner (plaza side) sidewalks
+		Segments = 72, -- straight pieces approximating the curved outer sidewalk and lane lines
+		LaneDashSpacing = 16,
+	}),
+
+	-- Central plaza: paths, benches, trees and equipment shop buildings (scenery only for now).
+	Plaza = table.freeze({
+		PathWidth = 8,
+		PathCount = 4, -- straight paths from the inner sidewalk to the centre
+		InnerRingRadius = 20, -- circular path around the centre monument
+		ShopRadius = 42, -- town centre -> each shop building's centre (shops sit between the paths)
+		ShopSize = Vector3.new(24, 15, 16), -- width, height, depth
+		TreeRadius = 58,
+	}),
+
+	-- Fictional barber-equipment stores in the plaza (no real brands). Buildings only; no buying code yet.
+	EquipmentShops = table.freeze({
+		"Clipper Depot",
+		"Chair & Mirror Co.",
+		"Sharp Shears Supply",
+		"Fade Lab Tools",
+	}),
+
 	Forest = table.freeze({
 		Rows = 3,
-		StartZ = -48, -- first row, just behind the plots
+		StartGap = 14, -- first row's distance behind the plots' back edge
 		RowGap = 20,
 		Spacing = 15,
-		SideMargin = 260, -- how far past the row of plots the forest extends
 		PineChance = 0.35,
 	}),
 
 	Hills = table.freeze({
-		Count = 16,
+		Count = 22,
 		MinDiameter = 170,
 		MaxDiameter = 330,
-		MinZ = -380,
-		MaxZ = -300,
+		MinRadius = 400, -- distance from the town centre (clear of the forest ring)
+		MaxRadius = 480,
 	}),
 
 	Palette = table.freeze({
@@ -85,19 +112,11 @@ return table.freeze({
 		Door = Color3.fromRGB(86, 60, 44),
 		SignBoard = Color3.fromRGB(34, 34, 40),
 		SignText = Color3.fromRGB(212, 175, 90),
+		Plaza = Color3.fromRGB(214, 200, 176),
+		Path = Color3.fromRGB(176, 150, 120),
+		BenchWood = Color3.fromRGB(150, 104, 64),
+		Water = Color3.fromRGB(90, 160, 200),
 	}),
 
-	-- Fictional neighbouring businesses (no real brands).
-	NeighborNames = table.freeze({
-		"Maple Bakery",
-		"Daily Grind Cafe",
-		"Page Turner Books",
-		"Green Thumb Flowers",
-		"Sunny Side Diner",
-		"Little Gadget Repair",
-		"Cozy Paws Pet Shop",
-		"Corner Scoop Ice Cream",
-	}),
-
-	WelcomeText = "Welcome to Barber's Row!",
+	WelcomeText = "Welcome to Barber's Circle!",
 })

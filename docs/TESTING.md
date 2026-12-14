@@ -23,10 +23,10 @@ Covers: Format, Validate, TableUtil, Signal, Migrations, DefaultData, config con
 | 8 | Simulated load failure (live) | Player kicked, no data written |
 | 9 | Leave then rejoin quickly | Waits on session lock, then loads; no data loss |
 | 10 | Server shutdown with players | Data saved within BindToClose window |
-| 11 | 8 players join | Each gets a distinct plot; the 9th is kicked with a message |
+| 11 | 8 players join | Each gets a distinct plot around the ring, each spawns facing its own shop; the 9th is kicked with a message (needs Server Size 8) |
 | 12 | Player leaves | Shop destroyed, plot freed, next joiner can use it |
 | 13 | Mobile emulator | HUD scales, buttons >= 48px, nothing off-screen |
-| 15 | Scenery after pressing Play | Blue sky, clouds, tree line and hills behind the shops, storefronts across the street, no ground flicker (Baseplate removed) |
+| 15 | Scenery after pressing Play | Plots in a circle facing a central plaza (paths, benches, trees, fountain, 4 equipment shop buildings), ring road with sidewalks and crossings, forest and hills outside the ring, no ground flicker. **RUN 2026-12-14: pass** (screenshots) |
 | 16 | Scenery on a low-end phone / emulator | Acceptable framerate; if not, reduce `WorldConfig.Forest.Rows` and `Hills.Count` |
 | 14 | Economy via command bar (`EconomyService.Spend/Earn`) | Negative/zero/fractional/NaN rejected; insufficient funds rejected; duplicate key rejected; ledger entries have unique ids |
 

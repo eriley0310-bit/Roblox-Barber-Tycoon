@@ -1,6 +1,8 @@
 --!strict
--- Purely cosmetic scenery: sky/lighting, forest + hills backdrop, street details, neighbouring storefronts.
+-- Purely cosmetic scenery: sky/lighting, sidewalks and ring-road markings, plot dressing, the central plaza
+-- (paths, benches, trees, fountain, equipment shop buildings) and the forest + hills outside the ring.
 -- Built from primitives with a fixed random seed (identical every server). No Toolbox assets.
+-- Layout radii come from PlotService.Layout (WorldConfig.Ring); plots face the town centre (local +Z inward).
 
 local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -9,20 +11,17 @@ local Shared = ReplicatedStorage.Shared
 local ShopConfig = require(Shared.Config.ShopConfig)
 local WorldConfig = require(Shared.Config.WorldConfig)
 local PartFactory = require(Shared.Utilities.PartFactory)
+local PlotService = require(script.Parent.PlotService)
 
 local WorldService = {}
 
 local palette = WorldConfig.Palette
 local rng = Random.new(WorldConfig.Seed)
+local layout = PlotService.Layout
 
--- Layout values shared with PlotService (same formulas).
 local plotCount = ShopConfig.PlotCount
-local pitch = ShopConfig.PlotSize.X + ShopConfig.PlotGap
-local rowWidth = plotCount * pitch
-local plotFrontZ = ShopConfig.PlotSize.Z / 2
-local streetZ = plotFrontZ + 6 + ShopConfig.StreetDepth / 2
-local streetHalfWidth = (rowWidth + 160) / 2
 local plotTopY = ShopConfig.PlotSize.Y
+local TAU = 2 * math.pi
 
 ----------------------------------------------------------------------
 -- Helpers
@@ -68,8 +67,45 @@ local function folder(parent: Instance, name: string): Folder
 	return f
 end
 
-local function plotCenterX(index: number): number
-	return (index - (plotCount + 1) / 2) * pitch
+-- Frame on the ground at `radius` from the town centre along `angle`, oriented like a plot there:
+-- local +Z points at the centre, local X runs along the circle. Angle 0 is plot 1 (world -Z).
+local function radial(angle: number, radius: number, y: number?): CFrame
+	return CFrame.Angles(0, angle, 0) * CFrame.new(0, y or 0, -radius)
+end
+
+local function ringPoint(angle: number, radius: number): Vector3
+	return radial(angle, radius).Position
+end
+
+-- Flat upright cylinder centred on the town centre, top face at topY.
+local function disc(parent: Instance, name: string, radius: number, topY: number, thickness: number, color: Color3, material: Enum.Material?)
+	decor(
+		parent,
+		name,
+		Vector3.new(thickness, radius * 2, radius * 2),
+		CFrame.new(0, topY - thickness / 2, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		color,
+		material,
+		{ shadow = false, shape = Enum.PartType.Cylinder }
+	)
+end
+
+-- A circle of straight pieces (sidewalk band or painted line) between two radii.
+local function ringBand(parent: Instance, name: string, innerRadius: number, outerRadius: number, topY: number, thickness: number, color: Color3, material: Enum.Material?, collide: boolean?)
+	local segments = WorldConfig.Ring.Segments
+	local length = 2 * outerRadius * math.tan(math.pi / segments) + 0.05 -- no gaps on the outer edge
+	local mid = (innerRadius + outerRadius) / 2
+	for k = 0, segments - 1 do
+		decor(
+			parent,
+			name,
+			Vector3.new(length, thickness, outerRadius - innerRadius),
+			radial(k / segments * TAU, mid, topY - thickness / 2),
+			color,
+			material,
+			{ collide = collide, shadow = false }
+		)
+	end
 end
 
 ----------------------------------------------------------------------
@@ -185,14 +221,16 @@ local function makePineTree(parent: Instance, position: Vector3, scale: number, 
 	model.Parent = parent
 end
 
+
+-- Rows of trees on circles behind the plots, all the way round.
 local function buildForest(parent: Instance)
 	local cfg = WorldConfig.Forest
-	local halfWidth = rowWidth / 2 + cfg.SideMargin
 	for row = 1, cfg.Rows do
-		local z = cfg.StartZ - (row - 1) * cfg.RowGap
-		local x = -halfWidth
-		while x < halfWidth do
-			local position = Vector3.new(x + rng:NextNumber(-4, 4), 0, z + rng:NextNumber(-5, 5))
+		local radius = layout.PlotBackRadius + cfg.StartGap + (row - 1) * cfg.RowGap
+		local count = math.floor(TAU * radius / cfg.Spacing)
+		for k = 0, count - 1 do
+			local angle = (k + rng:NextNumber(-0.3, 0.3)) / count * TAU
+			local position = ringPoint(angle, radius + rng:NextNumber(-5, 5))
 			local scale = rng:NextNumber(1.0, 1.7) * (1 + (row - 1) * 0.18) -- farther rows look bigger
 			local shadow = row == 1
 			if rng:NextNumber() < cfg.PineChance then
@@ -200,27 +238,25 @@ local function buildForest(parent: Instance)
 			else
 				makeRoundTree(parent, position, scale, shadow)
 			end
-			x += cfg.Spacing * rng:NextNumber(0.8, 1.3)
 		end
 	end
 end
 
 local function buildHills(parent: Instance)
 	local cfg = WorldConfig.Hills
-	local halfWidth = rowWidth / 2 + WorldConfig.Forest.SideMargin + 120
 	for i = 1, cfg.Count do
-		local t = (i - 0.5) / cfg.Count
-		local x = -halfWidth + t * halfWidth * 2 + rng:NextNumber(-30, 30)
+		local angle = (i - 1 + rng:NextNumber(-0.25, 0.25)) / cfg.Count * TAU
+		local radius = rng:NextNumber(cfg.MinRadius, cfg.MaxRadius)
 		local diameter = rng:NextNumber(cfg.MinDiameter, cfg.MaxDiameter)
-		local z = rng:NextNumber(cfg.MinZ, cfg.MaxZ)
 		-- Farther hills fade toward a hazy blue, like real distance.
-		local distance = math.clamp((cfg.MinZ - z) / (cfg.MinZ - cfg.MaxZ) + rng:NextNumber(-0.2, 0.2), 0, 1)
-		local color = palette.HillNear:Lerp(palette.HillFar, 1 - distance)
+		local nearness = math.clamp((cfg.MaxRadius - radius) / (cfg.MaxRadius - cfg.MinRadius) + rng:NextNumber(-0.2, 0.2), 0, 1)
+		local color = palette.HillNear:Lerp(palette.HillFar, 1 - nearness)
+		local center = ringPoint(angle, radius)
 		decor(
 			parent,
 			"Hill",
 			Vector3.new(diameter, diameter, diameter),
-			CFrame.new(x, -diameter * 0.18, z),
+			CFrame.new(center.X, -diameter * 0.18, center.Z),
 			color,
 			Enum.Material.Grass,
 			{ collide = false, shadow = false, shape = Enum.PartType.Ball }
@@ -229,34 +265,56 @@ local function buildHills(parent: Instance)
 end
 
 ----------------------------------------------------------------------
--- Street details
+-- Ring road: sidewalks, lane markings, crossings
 ----------------------------------------------------------------------
 
 local function buildStreetDetails(parent: Instance)
-	local span = streetHalfWidth
+	local inner, outer = layout.RoadInnerRadius, layout.RoadOuterRadius
+	local sidewalkTop = layout.SidewalkTop
+	local paintY = layout.RoadTop + 0.025
 
-	-- Sidewalks on both sides of the street.
-	decor(parent, "SidewalkPlots", Vector3.new(span * 2, 0.4, 6), CFrame.new(0, 0.2, plotFrontZ + 3), palette.Sidewalk, Enum.Material.Concrete, { shadow = false })
-	decor(parent, "SidewalkFar", Vector3.new(span * 2, 0.4, 6), CFrame.new(0, 0.2, streetZ + ShopConfig.StreetDepth / 2 + 3), palette.Sidewalk, Enum.Material.Concrete, { shadow = false })
+	-- Outer sidewalk (plot side). It runs a little under the plot bases so the straight plot fronts
+	-- meet it without grass gaps.
+	ringBand(parent, "SidewalkOuter", outer - 0.5, layout.PlotFrontRadius + 5, sidewalkTop, sidewalkTop, palette.Sidewalk, Enum.Material.Concrete)
+
+	-- Inner sidewalk + plaza paving are discs laid over the middle of the road disc.
+	disc(parent, "SidewalkInner", inner, sidewalkTop, sidewalkTop, palette.Sidewalk, Enum.Material.Concrete)
+	disc(parent, "PlazaPaving", layout.PlazaRadius, sidewalkTop + 0.05, sidewalkTop + 0.05, palette.Plaza, Enum.Material.Pavement)
 
 	-- Lane markings: dashed centre line + solid edge lines.
-	local x = -span + 8
-	while x < span do
-		decor(parent, "LaneDash", Vector3.new(7, 0.05, 0.5), CFrame.new(x, 0.225, streetZ), palette.LaneLine, nil, { collide = false, shadow = false })
-		x += 16
+	local mid = (inner + outer) / 2
+	local dashes = math.floor(TAU * mid / WorldConfig.Ring.LaneDashSpacing)
+	local plaza = WorldConfig.Plaza
+	local pathStep = TAU / plaza.PathCount
+	local crossingHalfAngle = (plaza.PathWidth / 2 + 4) / mid
+	for k = 0, dashes - 1 do
+		local angle = k / dashes * TAU
+		local fromPath = math.abs((angle + pathStep / 2) % pathStep - pathStep / 2)
+		if fromPath < crossingHalfAngle then
+			continue -- leave room for the zebra crossing
+		end
+		decor(parent, "LaneDash", Vector3.new(7, 0.05, 0.5), radial(angle, mid, paintY), palette.LaneLine, nil, { collide = false, shadow = false })
 	end
-	for _, side in { -1, 1 } do
-		decor(parent, "EdgeLine", Vector3.new(span * 2, 0.05, 0.4), CFrame.new(0, 0.225, streetZ + side * (ShopConfig.StreetDepth / 2 - 1.5)), palette.LaneLine, nil, { collide = false, shadow = false })
+	ringBand(parent, "EdgeLine", outer - 1.7, outer - 1.3, paintY, 0.05, palette.LaneLine, nil, false)
+	ringBand(parent, "EdgeLine", inner + 1.3, inner + 1.7, paintY, 0.05, palette.LaneLine, nil, false)
+
+	-- Zebra crossings where the plaza paths meet the road.
+	for p = 0, plaza.PathCount - 1 do
+		local angle = p / plaza.PathCount * TAU
+		for offset = -plaza.PathWidth / 2, plaza.PathWidth / 2, 2 do
+			decor(parent, "Crossing", Vector3.new(1.1, 0.05, outer - inner - 4), radial(angle, mid, paintY + 0.01) * CFrame.new(offset, 0, 0), palette.Sidewalk, nil, { collide = false, shadow = false })
+		end
 	end
 end
 
-local function buildLamp(parent: Instance, x: number, z: number)
+-- Street lamp standing on the surface at `cf`; its arm reaches over local +Z.
+local function buildLamp(parent: Instance, cf: CFrame)
 	local model = Instance.new("Model")
 	model.Name = "StreetLamp"
-	decor(model, "Base", Vector3.new(1.6, 1, 1.6), CFrame.new(x, 0.9, z), palette.LampPole, Enum.Material.Metal, { shadow = false })
-	decor(model, "Pole", Vector3.new(0.6, 13, 0.6), CFrame.new(x, 7, z), palette.LampPole, Enum.Material.Metal, { shadow = false })
-	decor(model, "Arm", Vector3.new(0.4, 0.4, 3.2), CFrame.new(x, 13.4, z + 1.4), palette.LampPole, Enum.Material.Metal, { collide = false, shadow = false })
-	local head = decor(model, "Lamp", Vector3.new(1.6, 0.6, 2), CFrame.new(x, 13.1, z + 3), palette.LampLight, Enum.Material.Neon, { collide = false, shadow = false })
+	decor(model, "Base", Vector3.new(1.6, 1, 1.6), cf * CFrame.new(0, 0.5, 0), palette.LampPole, Enum.Material.Metal, { shadow = false })
+	decor(model, "Pole", Vector3.new(0.6, 13, 0.6), cf * CFrame.new(0, 6.6, 0), palette.LampPole, Enum.Material.Metal, { shadow = false })
+	decor(model, "Arm", Vector3.new(0.4, 0.4, 3.2), cf * CFrame.new(0, 13, 1.4), palette.LampPole, Enum.Material.Metal, { collide = false, shadow = false })
+	local head = decor(model, "Lamp", Vector3.new(1.6, 0.6, 2), cf * CFrame.new(0, 12.7, 3), palette.LampLight, Enum.Material.Neon, { collide = false, shadow = false })
 	local light = Instance.new("PointLight")
 	light.Color = palette.LampLight
 	light.Brightness = 0.8
@@ -266,93 +324,134 @@ local function buildLamp(parent: Instance, x: number, z: number)
 	model.Parent = parent
 end
 
-local function buildFlowerBed(parent: Instance, center: Vector3)
+-- Flower bed centred at `cf`, long along local X.
+local function buildFlowerBed(parent: Instance, cf: CFrame)
 	local model = Instance.new("Model")
 	model.Name = "FlowerBed"
-	decor(model, "Soil", Vector3.new(10, 0.6, 2.6), CFrame.new(center), palette.Soil, Enum.Material.Ground, { shadow = false })
+	decor(model, "Soil", Vector3.new(10, 0.6, 2.6), cf, palette.Soil, Enum.Material.Ground, { shadow = false })
 	for i = 1, 7 do
-		local offset = Vector3.new(rng:NextNumber(-4.4, 4.4), 0.55, rng:NextNumber(-0.9, 0.9))
 		local isBush = i % 3 == 0
 		local d = if isBush then 1.6 else 0.9
 		local color = if isBush then palette.Hedge else pick(palette.Flowers)
-		decor(model, if isBush then "Bush" else "Flower", Vector3.new(d, d, d), CFrame.new(center + offset + Vector3.new(0, d / 2, 0)), color, Enum.Material.Grass, { collide = false, shadow = false, shape = Enum.PartType.Ball })
+		local offset = CFrame.new(rng:NextNumber(-4.4, 4.4), 0.55 + d / 2, rng:NextNumber(-0.9, 0.9))
+		decor(model, if isBush then "Bush" else "Flower", Vector3.new(d, d, d), cf * offset, color, Enum.Material.Grass, { collide = false, shadow = false, shape = Enum.PartType.Ball })
 	end
 	model.Parent = parent
 end
 
--- Hedges, flower beds and street trees that frame each plot.
+-- Hedges, flower beds, trees and lamps around each plot.
 local function buildPlotDressing(parent: Instance)
-	local plotDepth = ShopConfig.PlotSize.Z
+	local plotSize = ShopConfig.PlotSize
+	local step = TAU / plotCount
 	for i = 1, plotCount do
-		local cx = plotCenterX(i)
+		local plotCF = PlotService.GetPlotCFrame(i)
 		-- Back hedge for privacy / a tidy edge.
-		decor(parent, "BackHedge", Vector3.new(ShopConfig.PlotSize.X, 3, 2), CFrame.new(cx, 1.5, -plotDepth / 2 - 1), palette.Hedge, Enum.Material.Grass, { shadow = false })
+		decor(parent, "BackHedge", Vector3.new(plotSize.X, 3, 2), plotCF * CFrame.new(0, 1.3, -plotSize.Z / 2 - 1), palette.Hedge, Enum.Material.Grass, { shadow = false })
 		-- Flower beds flanking the shop entrance.
 		for _, side in { -1, 1 } do
-			buildFlowerBed(parent, Vector3.new(cx + side * 16, plotTopY + 0.3, 13.5))
+			buildFlowerBed(parent, plotCF * CFrame.new(side * 16, plotTopY / 2 + 0.3, 13.5))
 		end
-	end
 
-	-- Between-plot hedges, small street trees and (every other gap) lamps.
-	for k = 0, plotCount do
-		local gx = (k - plotCount / 2) * pitch
-		if k > 0 and k < plotCount then
-			decor(parent, "SideHedge", Vector3.new(ShopConfig.PlotGap - 2, 3, plotDepth - 14), CFrame.new(gx, 1.5, -2), palette.Hedge, Enum.Material.Grass, { shadow = false })
-		end
-		makeRoundTree(parent, Vector3.new(gx, 0, plotFrontZ - 6), 0.85, true)
-		if k % 2 == 0 then
-			buildLamp(parent, gx, plotFrontZ + 5)
-		end
+		-- In the wedge between this plot and the next: a radial hedge, a tree by the sidewalk and a lamp.
+		local gap = (i - 0.5) * step
+		local hedgeStart = layout.PlotFrontRadius + 12
+		local hedgeLength = layout.PlotBackRadius - hedgeStart
+		decor(parent, "SideHedge", Vector3.new(3, 3, hedgeLength), radial(gap, hedgeStart + hedgeLength / 2, 1.5), palette.Hedge, Enum.Material.Grass, { shadow = false })
+		makeRoundTree(parent, ringPoint(gap, layout.PlotFrontRadius + 4), 0.85, true)
+		buildLamp(parent, radial(gap, layout.RoadOuterRadius + 2.5, layout.SidewalkTop))
+		-- Inner-sidewalk lamp facing each shop across the road (arm reaches outward).
+		buildLamp(parent, radial((i - 1) * step, layout.RoadInnerRadius - 2.5, layout.SidewalkTop) * CFrame.Angles(0, math.pi, 0))
 	end
 end
 
 ----------------------------------------------------------------------
--- Neighbouring storefronts + welcome sign
+-- Central plaza
 ----------------------------------------------------------------------
 
-local function buildNeighbors(parent: Instance)
-	local frontZ = streetZ + ShopConfig.StreetDepth / 2 + 6 -- far-side building line (after sidewalk)
-	local x = -rowWidth / 2 - 20
-	local index = 0
-	while x < rowWidth / 2 + 20 do
-		index += 1
-		local width = rng:NextNumber(26, 44)
-		local height = rng:NextNumber(15, 24)
-		local depth = 30
-		local cx = x + width / 2
-		local model = Instance.new("Model")
-		model.Name = "Neighbor" .. index
-
-		local bodyColor = pick(palette.Storefronts)
-		decor(model, "Body", Vector3.new(width, height, depth), CFrame.new(cx, height / 2, frontZ + depth / 2), bodyColor, Enum.Material.Brick, { shadow = true })
-		decor(model, "Roof", Vector3.new(width + 1, 1, depth + 1), CFrame.new(cx, height + 0.5, frontZ + depth / 2), bodyColor:Lerp(Color3.new(0, 0, 0), 0.35), Enum.Material.Slate, { shadow = false })
-
-		-- Features sit just in front of the street-facing (-Z) wall.
-		local faceZ = frontZ - 0.15
-		for _, side in { -1, 1 } do
-			decor(model, "Window", Vector3.new(width * 0.26, 5, 0.3), CFrame.new(cx + side * width * 0.3, 6, faceZ), palette.Window, Enum.Material.Glass, { collide = false, shadow = false, transparency = 0.25 })
-		end
-		decor(model, "Door", Vector3.new(4, 8, 0.3), CFrame.new(cx, 4, faceZ), palette.Door, Enum.Material.Wood, { collide = false, shadow = false })
-		decor(model, "Awning", Vector3.new(width * 0.9, 0.5, 4.5), CFrame.new(cx, 9.8, faceZ - 2.2), pick(palette.Awnings), Enum.Material.Fabric, { collide = false, shadow = false })
-
-		local sign = decor(model, "Sign", Vector3.new(width * 0.62, 2.2, 0.4), CFrame.new(cx, 12.6, faceZ - 0.1), palette.SignBoard, nil, { collide = false, shadow = false })
-		local names = WorldConfig.NeighborNames
-		PartFactory.AddSignText(sign, Enum.NormalId.Front, names[(index - 1) % #names + 1], palette.SignText)
-
-		model.Parent = parent
-		x += width + rng:NextNumber(2, 6)
-	end
-
-	-- Welcome sign on the far sidewalk, facing the street.
-	local signZ = streetZ + ShopConfig.StreetDepth / 2 + 3
-	local welcome = Instance.new("Model")
-	welcome.Name = "WelcomeSign"
+-- Plain wooden bench (not a Seat) at `cf`, sitters would face local -Z.
+local function buildBench(parent: Instance, cf: CFrame)
+	local model = Instance.new("Model")
+	model.Name = "Bench"
+	decor(model, "Seat", Vector3.new(5, 0.4, 1.6), cf * CFrame.new(0, 1.6, 0), palette.BenchWood, Enum.Material.Wood, { shadow = false })
+	decor(model, "Back", Vector3.new(5, 1.4, 0.3), cf * CFrame.new(0, 2.6, 0.75) * CFrame.Angles(math.rad(-10), 0, 0), palette.BenchWood, Enum.Material.Wood, { shadow = false })
 	for _, side in { -1, 1 } do
-		decor(welcome, "Post", Vector3.new(0.8, 8, 0.8), CFrame.new(side * 10, 4, signZ), palette.Door, Enum.Material.Wood, { shadow = false })
+		decor(model, "Leg", Vector3.new(0.3, 1.5, 1.4), cf * CFrame.new(side * 2.1, 0.75, 0), palette.LampPole, Enum.Material.Metal, { shadow = false })
 	end
-	local board = decor(welcome, "Board", Vector3.new(22, 4, 0.6), CFrame.new(0, 7, signZ), palette.SignBoard, Enum.Material.Wood, { shadow = false })
-	PartFactory.AddSignText(board, Enum.NormalId.Front, WorldConfig.WelcomeText, palette.SignText)
-	welcome.Parent = parent
+	model.Parent = parent
+end
+
+-- Small storefront; its door, windows, awning and sign face local -Z.
+local function buildStorefront(parent: Instance, name: string, cf: CFrame, size: Vector3)
+	local width, height, depth = size.X, size.Y, size.Z
+	local model = Instance.new("Model")
+	model.Name = "EquipmentShop"
+	model:SetAttribute("EquipmentShop", name) -- hook for the future equipment shop code
+
+	local bodyColor = pick(palette.Storefronts)
+	decor(model, "Body", size, cf * CFrame.new(0, height / 2, 0), bodyColor, Enum.Material.Brick, { shadow = true })
+	decor(model, "Roof", Vector3.new(width + 1, 1, depth + 1), cf * CFrame.new(0, height + 0.5, 0), bodyColor:Lerp(Color3.new(0, 0, 0), 0.35), Enum.Material.Slate, { shadow = false })
+
+	local face = cf * CFrame.new(0, 0, -depth / 2 - 0.15)
+	for _, side in { -1, 1 } do
+		decor(model, "Window", Vector3.new(width * 0.26, 5, 0.3), face * CFrame.new(side * width * 0.3, 6, 0), palette.Window, Enum.Material.Glass, { collide = false, shadow = false, transparency = 0.25 })
+	end
+	decor(model, "Door", Vector3.new(4, 8, 0.3), face * CFrame.new(0, 4, 0), palette.Door, Enum.Material.Wood, { collide = false, shadow = false })
+	decor(model, "Awning", Vector3.new(width * 0.9, 0.5, 4.5), face * CFrame.new(0, 9.8, -2.2), pick(palette.Awnings), Enum.Material.Fabric, { collide = false, shadow = false })
+	local sign = decor(model, "Sign", Vector3.new(width * 0.8, 2.2, 0.4), face * CFrame.new(0, 12.6, -0.1), palette.SignBoard, nil, { collide = false, shadow = false })
+	PartFactory.AddSignText(sign, Enum.NormalId.Front, name, palette.SignText)
+	model.Parent = parent
+end
+
+local function buildPlaza(parent: Instance)
+	local cfg = WorldConfig.Plaza
+	local pathTop = layout.SidewalkTop + 0.1
+	local ringOuter = cfg.InnerRingRadius + cfg.PathWidth / 2
+
+	-- Circular path around the centre, then the monument lawn inside it.
+	disc(parent, "RingPath", ringOuter, pathTop, pathTop, palette.Path, Enum.Material.Cobblestone)
+	disc(parent, "CentreLawn", ringOuter - cfg.PathWidth, pathTop + 0.05, pathTop + 0.05, ShopConfig.Colors.Ground, Enum.Material.Grass)
+
+	-- Straight paths from the inner sidewalk to the ring path, with benches either side.
+	local pathLength = layout.PlazaRadius - ringOuter + 0.5
+	for p = 0, cfg.PathCount - 1 do
+		local angle = p / cfg.PathCount * TAU
+		decor(parent, "Path", Vector3.new(cfg.PathWidth, pathTop, pathLength), radial(angle, ringOuter + pathLength / 2 - 0.5, pathTop / 2), palette.Path, Enum.Material.Cobblestone, { shadow = false })
+		for _, radius in { ringOuter + 10, layout.PlazaRadius - 12 } do
+			for _, side in { -1, 1 } do
+				-- Benches sit beside the path and face it.
+				buildBench(parent, radial(angle, radius, pathTop) * CFrame.new(side * (cfg.PathWidth / 2 + 2), 0, 0) * CFrame.Angles(0, side * math.pi / 2, 0))
+			end
+		end
+	end
+
+	-- Fountain with the welcome pillar in the middle.
+	local base = pathTop + 0.05
+	disc(parent, "FountainRim", 8, base + 1.2, 1.2, palette.Sidewalk, Enum.Material.Marble)
+	disc(parent, "FountainWater", 7.2, base + 1.25, 0.2, palette.Water, Enum.Material.Glass)
+	decor(parent, "Column", Vector3.new(2, 7, 2), CFrame.new(0, base + 4.5, 0), palette.Sidewalk, Enum.Material.Marble, { shadow = false })
+	local pillar = decor(parent, "WelcomeSign", Vector3.new(6, 3, 6), CFrame.new(0, base + 9.5, 0), palette.SignBoard, Enum.Material.Marble)
+	for _, face in { Enum.NormalId.Front, Enum.NormalId.Back, Enum.NormalId.Left, Enum.NormalId.Right } do
+		PartFactory.AddSignText(pillar, face, WorldConfig.WelcomeText, palette.SignText)
+	end
+	decor(parent, "PillarCap", Vector3.new(6.6, 0.8, 6.6), CFrame.new(0, base + 11.4, 0), palette.SignText, Enum.Material.Metal, { shadow = false })
+
+	-- Equipment shop buildings between the paths, storefronts facing the ring road.
+	local shops = WorldConfig.EquipmentShops
+	local between = TAU / cfg.PathCount
+	for k, name in shops do
+		local angle = (k - 0.5) * between
+		buildStorefront(parent, name, radial(angle, cfg.ShopRadius, layout.SidewalkTop + 0.05), cfg.ShopSize)
+	end
+
+	-- Trees on the plaza edge and flower beds around the ring path, both between paths and shops.
+	for k = 0, cfg.PathCount * 2 - 1 do
+		local angle = (k + 0.5) * between / 2
+		makeRoundTree(parent, ringPoint(angle, cfg.TreeRadius) + Vector3.new(0, pathTop, 0), 0.9, true)
+	end
+	for k = 0, cfg.PathCount - 1 do
+		local angle = (k + 0.5) * between
+		buildFlowerBed(parent, radial(angle, ringOuter + 3, pathTop + 0.3))
+	end
 end
 
 ----------------------------------------------------------------------
@@ -385,7 +484,7 @@ function WorldService.Init()
 	buildForest(folder(scenery, "Forest"))
 	buildStreetDetails(folder(scenery, "Street"))
 	buildPlotDressing(folder(scenery, "PlotDressing"))
-	buildNeighbors(folder(scenery, "Neighbors"))
+	buildPlaza(folder(scenery, "Plaza"))
 end
 
 function WorldService.Start() end

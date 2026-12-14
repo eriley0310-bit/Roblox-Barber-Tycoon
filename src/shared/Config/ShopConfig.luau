@@ -5,8 +5,7 @@
 return table.freeze({
 	PlotCount = 8, -- max simultaneous shop owners per server (set Players.MaxPlayers <= this)
 	PlotSize = Vector3.new(64, 0.4, 70),
-	PlotGap = 8,
-	StreetDepth = 28,
+	StreetDepth = 28, -- ring road width; the town layout itself lives in WorldConfig.Ring
 
 	Shop = table.freeze({
 		Size = Vector3.new(40, 14, 30), -- width (X), wall height (Y), depth (Z)

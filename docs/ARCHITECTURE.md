@@ -26,8 +26,8 @@ ReputationService <- HaircutService; ProgressionService <- EconomyService/Reputa
 | --- | --- |
 | DataService | Session-locked DataStore profiles, retry/backoff, autosave, leave/shutdown saves, schema reconcile + migrations. Data is invisible until safely loaded. |
 | EconomyService | Sole writer of `Cash`. Validates amount/category, funds, duplicate keys; writes the ledger; fires `BalanceChanged`. |
-| PlotService | Builds street and plots, assigns/releases one plot per player, plot bounds helper. |
-| WorldService | Cosmetic scenery only: lighting/sky/clouds, forest + hills backdrop, sidewalks, lane markings, street lamps, hedges, flower beds, neighbouring storefronts, welcome sign. Removes the template Baseplate and its SpawnLocation. Tuned via `Config/WorldConfig`. |
+| PlotService | Builds the ground, ring road and the plots on a circle (facing the centre, `WorldConfig.Ring`), assigns/releases one plot per player, plot bounds helper, shared `Layout` radii. |
+| WorldService | Cosmetic scenery only: lighting/sky/clouds, sidewalks and ring-road markings, street lamps, hedges, flower beds, central plaza (paths, benches, trees, fountain, equipment shop buildings), forest + hills outside the ring. Removes the template Baseplate and its SpawnLocation. Tuned via `Config/WorldConfig`. |
 | ShopService | Generates each shop, enforces ownership, open/close, pushes HUD snapshots, owns `GetState` / `ToggleShop`. |
 | RateLimiter | Fixed-window per-player, per-key limiter used by all remote handlers. |
 

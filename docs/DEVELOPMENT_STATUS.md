@@ -65,10 +65,32 @@
 - Haircut minigame: each step names its tool, and the tray shows "STEP n" badges plus an outline on the needed tool.
 - Customer loop and 15/15 unit tests re-run after the change.
 
+## Circular town layout (verified in Studio playtest, 2026-12-14)
+- The 8 plots sit evenly on a circle (`WorldConfig.Ring.PlotRadius` = 140), each facing the centre: a plot's local
+  +Z (shop front) points inward. `PlotService.GetPlotCFrame(i)` gives the base CFrame; `PlotService.Layout` holds
+  the shared radii (plot front/back, ring road, plaza). Shops, NPC markers and the owner spawn are all
+  plot-local, so they rotate with the plot unchanged.
+- Inward from the plots: outer sidewalk, ring road (asphalt disc, dashed centre line, edge lines, zebra crossings
+  at the plaza paths), inner sidewalk, then the central plaza (`WorldConfig.Plaza`): 4 cobble paths, a ring path,
+  benches, trees, flower beds, a fountain with the "Welcome to Barber's Circle!" sign, and 4 equipment shop
+  buildings (`WorldConfig.EquipmentShops`) facing the road. The buildings are scenery only; each Model has an
+  `EquipmentShop` attribute for the future store code. The old storefront row across the street is gone.
+- Forest rings and hills (`Hills.MinRadius/MaxRadius`) now sit outside the ring, all the way round. Between plots:
+  radial hedge, street tree and lamp; inner-sidewalk lamps face each shop.
+- `ShopConfig.PlotGap` removed (unused). `ShopConfig.PlotCount` stays 8.
+- Checked in playtest: plots at 45° steps facing the centre; owner spawns in front of plot 1; customer spawned on the
+  ring road, walked in, sat, was cut, paid $15 and left; queue refilled; screenshots of the ring and plaza;
+  unit tests 16/16 (new: ring layout test).
+- Not checked: multiple players on other plots (only plot 1 was occupied), framerate on mobile
+  (Forest is ~1400 descendants; lower `Forest.Rows` if needed).
+- `Players.MaxPlayers` is still 60: scripts cannot set it and the MCP token lacks `universe.place:write`. Set Server
+  Size to 8 in Game Settings > Places (or the Creator Dashboard). `PlotService.Start` warns while it is higher.
+
 ## Blocked on user (Studio)
 1. Plugins > Manage Plugins > Rojo: allow script injection, then connect Rojo to `localhost:34872`.
 2. Workspace > `PlayerScriptsUseInputActionSystem` = Enabled (scripts cannot set it).
 3. Publish the place + Game Settings > Security > Enable Studio Access to API Services (for persistence tests).
+4. Game Settings > Places: set Server Size (Players.MaxPlayers) to 8.
 
 ## Known limitations / risks
 - None of the M1 code has executed yet: expect first-run fixes (sit heights, hair placement, path quality).
@@ -76,7 +98,7 @@
 - Client reports hit accuracy (0..1); server caps timing and too-fast sessions, so a cheat only improves tips/rating, never price.
 - Tutorial greet window is 180 s; tutorial customer never walks out.
 - Shop visuals are primitive placeholders. Scenery only exists at runtime.
-- `Players.MaxPlayers` must be set manually (<= `PlotCount`).
+- `Players.MaxPlayers` must be set manually (<= `PlotCount`); currently 60 on the published place.
 
 ## Important paths
 - Server entry: `src/server/Bootstrap.server.luau` (service order there)

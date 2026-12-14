@@ -15,12 +15,15 @@ local DataConfig = require(Shared.Config.DataConfig)
 local EconomyConfig = require(Shared.Config.EconomyConfig)
 local RankConfig = require(Shared.Config.RankConfig)
 local ServiceConfig = require(Shared.Config.ServiceConfig)
+local ShopConfig = require(Shared.Config.ShopConfig)
+local WorldConfig = require(Shared.Config.WorldConfig)
 local Format = require(Shared.Utilities.Format)
 local Signal = require(Shared.Utilities.Signal)
 local TableUtil = require(Shared.Utilities.TableUtil)
 local Validate = require(Shared.Utilities.Validate)
 local DefaultData = require(script.Parent.Parent.Data.DefaultData)
 local Migrations = require(script.Parent.Parent.Data.Migrations)
+local PlotService = require(script.Parent.Parent.Services.PlotService) -- pure layout math only (Init not called)
 
 local UnitTests = {}
 
@@ -253,6 +256,30 @@ local tests: { { name: string, run: () -> () } } = {
 			for _, id in { "OpenShop", "GreetCustomer", "CompleteHaircut", "ReceivePayment" } do
 				expect(TutorialConfig.Steps[TutorialConfig.IndexById[id]].Available, id .. " available")
 			end
+		end,
+	},
+	{
+		name = "Plots sit evenly on the ring, face the centre and never overlap",
+		run = function()
+			local count = ShopConfig.PlotCount
+			local size = ShopConfig.PlotSize
+			local radius = WorldConfig.Ring.PlotRadius
+			for i = 1, count do
+				local cf = PlotService.GetPlotCFrame(i)
+				local flat = Vector3.new(cf.Position.X, 0, cf.Position.Z)
+				expect(math.abs(flat.Magnitude - radius) < 1e-3, "plot " .. i .. " radius")
+				-- Local +Z (the shop front) points at the town centre.
+				expect(cf.LookVector:Dot(flat.Unit) > 0.999, "plot " .. i .. " faces the centre")
+				local nextCF = PlotService.GetPlotCFrame(i % count + 1)
+				expect(math.abs((nextCF.Position - cf.Position).Magnitude - 2 * radius * math.sin(math.pi / count)) < 1e-3, "even spacing " .. i)
+				-- No corner of this plot may fall inside the next plot's footprint.
+				for _, corner in { Vector3.new(-1, 0, -1), Vector3.new(-1, 0, 1), Vector3.new(1, 0, -1), Vector3.new(1, 0, 1) } do
+					local world = cf:PointToWorldSpace(corner * size / 2)
+					local inNext = nextCF:PointToObjectSpace(world)
+					expect(math.abs(inNext.X) > size.X / 2 + 2 or math.abs(inNext.Z) > size.Z / 2 + 2, "plot " .. i .. " overlaps next")
+				end
+			end
+			expect(PlotService.Layout.PlazaRadius > WorldConfig.Plaza.ShopRadius + WorldConfig.Plaza.ShopSize.Z, "plaza fits its shops")
 		end,
 	},
 }
