@@ -63,7 +63,11 @@ Run through `BarberTestBridge` (new Studio-only command `SetPatience`). Details 
   fade toward skin colour.
 - Checked: TexturedFringe/Spiky/Long looks, Basic Haircut and Low Taper Fade cuts by screenshot; unit tests 17/17;
   no console errors. Not checked: performance with many customers or on mobile (1-2 parts per strand, so several hundred to ~1500 parts per customer
-  in view), other styles (Curly, Crop, Quiff) by eye.
+  in view).
+- Curly, Crop and Quiff checked by screenshot, uncut and after a Basic Haircut (2026-12-14). Curly strands are
+  short hooks (`Look.Curl`); Quiff's front rises off the head (`Look.LiftAt`); Crop's fringe stops mid-forehead.
+  Known: clipped Curly sides look a little patchy. Changing `HairStyle` or `HairSeed` on a built customer now
+  rebuilds the strands (it used to keep the old geometry).
 
 ## Hair v3 + fade haircuts (superseded by strand hair; fade services and arrival fades still apply)
 - The top is a copy of the head's own mesh (cloned at runtime, face texture cleared), lifted and enlarged a

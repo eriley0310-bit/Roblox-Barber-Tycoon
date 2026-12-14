@@ -21,6 +21,8 @@ export type Look = {
 	Spread: number?, -- random wobble of the direction (0..1)
 	Width: number?, -- strand width (head units)
 	LengthAt: ((root: Vector3) -> number)?, -- per-root length multiplier
+	LiftAt: ((root: Vector3) -> number)?, -- per-root multiplier of how far a lying strand rises off the head
+	Curl: boolean?, -- each strand is a short hook (out, then bent back) instead of a straight spike
 }
 
 export type Style = {
@@ -194,16 +196,22 @@ HairStyles.Styles = {
 		-- Curly: short springy strands pointing every which way.
 		Name = "Curly",
 		Weight = 3,
-		Top = { Length = 0.22, Lift = 0.55, Spread = 0.9, Width = 0.08, Flow = function(p)
-			return V(p.X, 0.5, p.Z)
-		end },
-		Sides = { Length = 0.18, Lift = 0.4, Spread = 0.8, Width = 0.075, Flow = const(V(0, -1, 0.2)) },
+		Top = { Length = 0.24, Lift = 0.55, Width = 0.07, Curl = true, Flow = const(V(0, 1, 0)) },
+		Sides = { Length = 0.16, Lift = 0.4, Width = 0.065, Curl = true, Flow = const(V(0, -1, 0.2)) },
 	},
 	{
 		-- French crop: short choppy top combed forward to a blunt fringe.
 		Name = "Crop",
 		Weight = 2,
-		Top = { Length = 0.26, Lift = 0.25, Spread = 0.25, Flow = const(V(0, -0.25, -1)) },
+		Top = {
+			Length = 0.26,
+			Lift = 0.25,
+			Spread = 0.25,
+			Flow = const(V(0, -0.25, -1)),
+			LengthAt = function(p)
+				return if p.Z < -0.2 then 0.55 else 1 -- blunt fringe mid-forehead, clear of the eyes
+			end,
+		},
 		Sides = SHORT_SIDES,
 		Back = SHORT_BACK,
 	},
@@ -220,6 +228,9 @@ HairStyles.Styles = {
 			end,
 			LengthAt = function(p)
 				return math.clamp(1.1 - p.Z * 0.9, 0.65, 1.4)
+			end,
+			LiftAt = function(p)
+				return math.clamp(1 - p.Z * 5, 0.4, 3) -- front rises well off the head, the crown lies flat
 			end,
 		},
 		Sides = SHORT_SIDES,
@@ -349,13 +360,23 @@ function HairStyles.Strands(style: Style, sectionName: string, seed: number): { 
 		local length = look.Length * (if look.LengthAt then look.LengthAt(root.Pos) else 1) * rng:NextNumber(0.85, 1.15)
 		local base = root.Pos + n * HairStyles.RootLift
 		local points: { Vector3 }
-		if look.Lift >= 0.5 then
+		if look.Curl then
+			-- A hook: out and to one side, then bent back over, so a head of them reads as tight curls.
+			local angle = rng:NextNumber(0, 2 * math.pi)
+			local side = tangentOf(V(math.cos(angle), rng:NextNumber(-1, 1), math.sin(angle)), n)
+			if side == n then
+				side = tangentOf(Vector3.xAxis, n) -- random pick was along the normal
+			end
+			local bend = base + n * (length * 0.5) + side * (length * 0.3)
+			points = { base, bend, bend + (n * 0.25 - side).Unit * (length * 0.5) }
+		elseif look.Lift >= 0.5 then
 			-- Springy / spiky: a straight strand standing off the head.
 			local dir = (n * look.Lift + tangentOf(flow, n) * (1 - look.Lift)).Unit
 			points = { base, base + dir * length }
 		else
 			-- Lies along the head, lifted a little more toward the tip by the style's Lift (volume).
-			local path = walk(root, flow, length, 0.02 + look.Lift * 0.25)
+			local lift = look.Lift * (if look.LiftAt then look.LiftAt(root.Pos) else 1)
+			local path = walk(root, flow, length, 0.02 + lift * 0.25)
 			local pathLength = polylineLength(path)
 			points = if length >= BEND_FROM then { path[1], along(path, pathLength * 0.5), path[#path] } else { path[1], path[#path] }
 		end

@@ -242,9 +242,7 @@ local function track(instance: Instance)
 			if sectionName then
 				entry.Dirty[sectionName] = true
 			elseif name == "HairStyle" or name == "HairSeed" then
-				for _, section in HairStyles.Sections do
-					entry.Dirty[section] = true
-				end
+				unbuild(entry) -- new strand geometry: the next distance check builds it again
 			end
 		end),
 	}
