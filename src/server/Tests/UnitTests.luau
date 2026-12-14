@@ -1,0 +1,276 @@
+--!strict
+-- Pure-logic unit tests. Run from the Studio command bar (server context, Play mode):
+--   require(game.ServerScriptService.Server.Tests.UnitTests).Run()
+-- These do NOT cover gameplay, DataStore I/O or UI; see docs/TESTING.md for the manual checklist.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage.Shared
+local CustomerConfig = require(Shared.Config.CustomerConfig)
+local HaircutConfig = require(Shared.Config.HaircutConfig)
+local TutorialConfig = require(Shared.Config.TutorialConfig)
+local CustomerStates = require(Shared.Constants.CustomerStates)
+local BusinessMath = require(Shared.Utilities.BusinessMath)
+local DataConfig = require(Shared.Config.DataConfig)
+local EconomyConfig = require(Shared.Config.EconomyConfig)
+local RankConfig = require(Shared.Config.RankConfig)
+local ServiceConfig = require(Shared.Config.ServiceConfig)
+local Format = require(Shared.Utilities.Format)
+local Signal = require(Shared.Utilities.Signal)
+local TableUtil = require(Shared.Utilities.TableUtil)
+local Validate = require(Shared.Utilities.Validate)
+local DefaultData = require(script.Parent.Parent.Data.DefaultData)
+local Migrations = require(script.Parent.Parent.Data.Migrations)
+
+local UnitTests = {}
+
+local function expect(condition: boolean, message: string)
+	if not condition then
+		error(message, 2)
+	end
+end
+
+local tests: { { name: string, run: () -> () } } = {
+	{
+		name = "Format.Money formats with commas and sign",
+		run = function()
+			expect(Format.Money(0) == "$0", "zero")
+			expect(Format.Money(500) == "$500", "500")
+			expect(Format.Money(1234567) == "$1,234,567", "millions")
+			expect(Format.Money(-1500) == "-$1,500", "negative")
+		end,
+	},
+	{
+		name = "Format.Stars converts reputation to stars",
+		run = function()
+			expect(Format.Stars(40) == "2.0", "40 -> 2.0")
+			expect(Format.Stars(100) == "5.0", "100 -> 5.0")
+			expect(Format.Stars(500) == "5.0", "clamped high")
+			expect(Format.Stars(-5) == "0.0", "clamped low")
+		end,
+	},
+	{
+		name = "Validate.IsMoneyAmount rejects bad amounts",
+		run = function()
+			local max = EconomyConfig.MaxSingleTransaction
+			expect(Validate.IsMoneyAmount(1, max), "1 ok")
+			expect(Validate.IsMoneyAmount(max, max), "max ok")
+			expect(not Validate.IsMoneyAmount(0, max), "zero rejected")
+			expect(not Validate.IsMoneyAmount(-5, max), "negative rejected")
+			expect(not Validate.IsMoneyAmount(1.5, max), "fraction rejected")
+			expect(not Validate.IsMoneyAmount(max + 1, max), "over max rejected")
+			expect(not Validate.IsMoneyAmount(0 / 0, max), "NaN rejected")
+			expect(not Validate.IsMoneyAmount(math.huge, max), "inf rejected")
+			expect(not Validate.IsMoneyAmount("10", max), "string rejected")
+			expect(not Validate.IsMoneyAmount(nil, max), "nil rejected")
+		end,
+	},
+	{
+		name = "TableUtil.Reconcile fills missing keys without overwriting",
+		run = function()
+			local target: any = { Cash = 10, Nested = { A = 1 } }
+			local template: any = { Cash = 500, Nested = { A = 9, B = 2 }, NewField = "x", List = { "a" } }
+			TableUtil.Reconcile(target, template)
+			expect(target.Cash == 10, "existing value preserved")
+			expect(target.Nested.A == 1, "nested existing preserved")
+			expect(target.Nested.B == 2, "nested missing filled")
+			expect(target.NewField == "x", "top-level missing filled")
+			expect(target.List[1] == "a" and target.List ~= template.List, "arrays copied, not shared")
+		end,
+	},
+	{
+		name = "TableUtil.DeepCopy produces independent tables",
+		run = function()
+			local original = { A = { B = 1 } }
+			local copy = TableUtil.DeepCopy(original)
+			copy.A.B = 2
+			expect(original.A.B == 1, "original untouched")
+		end,
+	},
+	{
+		name = "Signal fires handlers and supports disconnect",
+		run = function()
+			local signal = Signal.new()
+			local total = 0
+			local disconnect = signal:Connect(function(n: number)
+				total += n
+			end)
+			signal:Fire(2)
+			disconnect()
+			signal:Fire(5)
+			expect(total == 2, "handler ran once then disconnected")
+		end,
+	},
+	{
+		name = "Migrations.Run rejects newer and unmigratable saves",
+		run = function()
+			expect(not pcall(Migrations.Run, { SchemaVersion = 99 }, 1), "newer schema must error")
+			expect(not pcall(Migrations.Run, { SchemaVersion = 1 }, 2), "missing migration must error")
+			expect(pcall(Migrations.Run, { SchemaVersion = 1 }, 1), "current schema is a no-op")
+		end,
+	},
+	{
+		name = "DefaultData matches configured starting values",
+		run = function()
+			local data = DefaultData.new()
+			expect(data.Cash == EconomyConfig.StartingCash, "starting cash")
+			expect(data.SchemaVersion == DataConfig.SchemaVersion, "schema version")
+			expect(#data.OwnedEquipment > 0, "starting equipment")
+			for _, serviceId in data.UnlockedServices do
+				expect(data.ServicePrices[serviceId] ~= nil, "price for " .. serviceId)
+			end
+			local second = DefaultData.new()
+			second.Cash = 1
+			expect(data.Cash ~= 1, "records are independent")
+		end,
+	},
+	{
+		name = "Service and rank configs are internally consistent",
+		run = function()
+			for _, serviceId in ServiceConfig.StartingServices do
+				expect(ServiceConfig.ById[serviceId] ~= nil, "unknown starting service " .. serviceId)
+			end
+			local previous = -1
+			for index, rank in RankConfig.Ranks do
+				expect(rank.MinLifetimeRevenue >= previous, "rank thresholds must not decrease at " .. index)
+				previous = rank.MinLifetimeRevenue
+			end
+			expect(#RankConfig.Ranks == 10, "ten ranks")
+		end,
+	},
+	{
+		name = "Every service has a valid haircut stage plan",
+		run = function()
+			for _, service in ServiceConfig.Services do
+				local stages = HaircutConfig.Stages[service.Id]
+				expect(stages ~= nil and #stages > 0, "no stages for " .. service.Id)
+				local required = 0
+				for _, stage in stages do
+					expect(HaircutConfig.ToolsById[stage.Tool] ~= nil, "unknown tool " .. stage.Tool .. " in " .. service.Id)
+					expect(#stage.Sections > 0, "empty stage in " .. service.Id)
+					if not stage.Optional then
+						required += 1
+					end
+				end
+				expect(required > 0, "only optional stages in " .. service.Id)
+				expect(service.Difficulty >= 1 and service.Difficulty <= 5, "difficulty range " .. service.Id)
+			end
+			for _, toolId in HaircutConfig.TrayOrder do
+				expect(HaircutConfig.ToolsById[toolId] ~= nil, "tray tool " .. toolId)
+			end
+		end,
+	},
+	{
+		name = "Satisfaction weights sum to 1 and customer categories are sane",
+		run = function()
+			local w = HaircutConfig.SatisfactionWeights
+			expect(math.abs(w.Quality + w.Wait + w.Price + w.Greeting - 1) < 1e-6, "weights sum to 1")
+			for _, category in CustomerConfig.Categories do
+				expect(category.Budget.Min <= category.Budget.Max, "budget range " .. category.Id)
+				expect(category.Patience.Min > 0 and category.Patience.Min <= category.Patience.Max, "patience range " .. category.Id)
+				expect(category.TipChance >= 0 and category.TipChance <= 1, "tip chance " .. category.Id)
+				for serviceId in category.PreferredServices do
+					expect(ServiceConfig.ById[serviceId] ~= nil, "preferred service " .. serviceId .. " in " .. category.Id)
+				end
+			end
+			local zeroRep = false
+			for _, category in CustomerConfig.Categories do
+				zeroRep = zeroRep or category.MinReputation == 0
+			end
+			expect(zeroRep, "a new shop must attract at least one category")
+		end,
+	},
+	{
+		name = "BusinessMath demand, interval and accuracy are bounded",
+		run = function()
+			local d = CustomerConfig.Demand
+			local low = BusinessMath.CustomerDemand({ Reputation = 0, PriceRatio = 5 })
+			local high = BusinessMath.CustomerDemand({ Reputation = 100, PriceRatio = 0.1, Marketing = 1e9, Event = 1e9, Location = 1e9 })
+			expect(low > 0 and low < high, "demand rises with reputation and lower prices")
+			expect(BusinessMath.CustomerDemand({ Reputation = 0 / 0, PriceRatio = 0 / 0 }) >= 0, "NaN inputs are safe")
+			expect(BusinessMath.SpawnInterval(0, 0.5) == d.MaxSpawnInterval, "no demand -> max interval")
+			expect(BusinessMath.SpawnInterval(1e6, 0) == d.MinSpawnInterval, "huge demand -> min interval")
+			expect(BusinessMath.HitAccuracy(0, 0.2) == 1, "centre is perfect")
+			expect(BusinessMath.HitAccuracy(1, 0.2) == 0, "far miss is zero")
+			local mid = BusinessMath.HitAccuracy(0.15, 0.2)
+			expect(mid > 0 and mid < 1, "partial accuracy just outside the zone")
+		end,
+	},
+	{
+		name = "BusinessMath satisfaction, stars, tips and reputation are bounded",
+		run = function()
+			local base = {
+				Accuracy = 1, EquipmentQuality = 1, OptionalDone = true, Expectation = 0.5, SatisfactionPotential = 100,
+				Waited = 0, Patience = 100, PriceRatio = 1, PriceSensitivity = 1, Greeted = true,
+			}
+			local best = BusinessMath.Satisfaction(base)
+			expect(best.Total <= 100 and best.Total >= 95, "perfect visit is near 100")
+			local worst = BusinessMath.Satisfaction({
+				Accuracy = 0, EquipmentQuality = 0, OptionalDone = false, Expectation = 1, SatisfactionPotential = 100,
+				Waited = 1000, Patience = 10, PriceRatio = 10, PriceSensitivity = 3, Greeted = false,
+			})
+			expect(worst.Total >= 0 and worst.Total < 15, "terrible visit is near 0")
+			local ungreeted = table.clone(base)
+			ungreeted.Greeted = false
+			expect(BusinessMath.Satisfaction(ungreeted).Total < best.Total, "greeting matters")
+			expect(BusinessMath.Stars(0) == 1 and BusinessMath.Stars(100) == 5 and BusinessMath.Stars(50) == 3, "star mapping")
+			local category = CustomerConfig.ById.regular
+			expect(BusinessMath.Tip(20, 100, category, 1, 0.5) == 0, "roll above chance -> no tip")
+			expect(BusinessMath.Tip(20, 100, category, 0, 1) >= 1, "roll below chance -> tip")
+			expect(BusinessMath.Tip(20, 0, category, 0, 1) == 0, "unhappy customers never tip")
+			local cfg = HaircutConfig.Reputation
+			expect(BusinessMath.ReputationDelta(100) <= cfg.MaxGainPerVisit, "gain capped")
+			expect(BusinessMath.ReputationDelta(0) >= -cfg.MaxLossPerVisit, "loss capped")
+			expect(BusinessMath.ReputationDelta(100) > 0 and BusinessMath.ReputationDelta(0) < 0, "sign")
+		end,
+	},
+	{
+		name = "Customer state machine only allows the designed flow",
+		run = function()
+			local S = CustomerStates.States
+			local can = CustomerStates.CanTransition
+			expect(can(S.Spawning, S.ApproachingShop), "spawn -> approach")
+			expect(can(S.ReceivingService, S.Paying), "service -> pay")
+			expect(not can(S.Spawning, S.Paying), "cannot pay without service")
+			expect(not can(S.Waiting, S.Paying), "cannot pay from the queue")
+			expect(not can(S.Leaving, S.Waiting), "leaving is final")
+			expect(not can(S.Despawning, S.Spawning), "despawn is terminal")
+			for name in S do
+				expect(CustomerStates.Transitions[name] ~= nil, "transitions for " .. name)
+				expect(CustomerStates.Labels[name] ~= nil, "label for " .. name)
+			end
+		end,
+	},
+	{
+		name = "Tutorial config ids are unique and the first steps are playable",
+		run = function()
+			local seen: { [string]: boolean } = {}
+			for index, step in TutorialConfig.Steps do
+				expect(not seen[step.Id], "duplicate step " .. step.Id)
+				seen[step.Id] = true
+				expect(TutorialConfig.IndexById[step.Id] == index, "index for " .. step.Id)
+			end
+			for _, id in { "OpenShop", "GreetCustomer", "CompleteHaircut", "ReceivePayment" } do
+				expect(TutorialConfig.Steps[TutorialConfig.IndexById[id]].Available, id .. " available")
+			end
+		end,
+	},
+}
+
+function UnitTests.Run(): (number, number)
+	local passed, failed = 0, 0
+	for _, test in tests do
+		local ok, err = pcall(test.run)
+		if ok then
+			passed += 1
+			print("  PASS  " .. test.name)
+		else
+			failed += 1
+			warn("  FAIL  " .. test.name .. " -> " .. tostring(err))
+		end
+	end
+	print(string.format("[UnitTests] %d passed, %d failed", passed, failed))
+	return passed, failed
+end
+
+return UnitTests
