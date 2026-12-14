@@ -40,7 +40,23 @@
   try, no teleport fallbacks.
 - Known: the price board is drawn when the shop is built; it won't change until price editing exists (M6) and calls a refresh.
 
-## Hair v3 + fade haircuts (verified in Studio playtest)
+## Strand hair (verified in Studio playtest, 2026-12-14)
+- Replaces the tile hair below. Hair is individual strands, built on each player's client, not the server.
+- `src/shared/Hair/HairStyles.luau` (pure): roots are Fibonacci points on a superellipsoid head
+  (~360 top, ~250 sides/back, ~150 beard + moustache). A strand walks over the head in the style's comb
+  direction and becomes a 2-3 point polyline; spiky styles (Lift >= 0.5) stand straight out. Same `HairSeed`,
+  same strands on every client. Fade maths (`Effective`) also lives here.
+- Server (`Npc/CustomerRig`) only publishes per-section attributes (`HairLen_S`, `HairFades_S`, `HairFadeTop_S`,
+  `HairFadeFloor_S`, `HairTint_S`, `HairMat_S`, `HairShine_S`) plus `HairStyle`/`HairSeed`/`SkinColor`, and tags
+  the model `CustomerHair`.
+- Client (`Controllers/HairController`) builds one welded Part per strand piece within 90 studs of the camera
+  (drops at 110), plus a head-mesh cap under the top. Cuts trim strands from the tip; short strands widen and
+  fade toward skin colour.
+- Checked: TexturedFringe/Spiky/Long looks, Basic Haircut and Low Taper Fade cuts by screenshot; unit tests 17/17;
+  no console errors. Not checked: performance with many customers or on mobile (1-2 parts per strand, so several hundred to ~1500 parts per customer
+  in view), other styles (Curly, Crop, Quiff) by eye.
+
+## Hair v3 + fade haircuts (superseded by strand hair; fade services and arrival fades still apply)
 - The top is a copy of the head's own mesh (cloned at runtime, face texture cleared), lifted and enlarged a
   little. Sides, back and beard are ~0.1-head-unit "pixel" tiles wrapped round the head's rounded-square outline
   (corner radius 0.22, measured visually), so hair hugs the head instead of boxing it. Side tiles thin toward

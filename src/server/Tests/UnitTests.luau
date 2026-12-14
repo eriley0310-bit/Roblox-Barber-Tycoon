@@ -17,6 +17,7 @@ local RankConfig = require(Shared.Config.RankConfig)
 local ServiceConfig = require(Shared.Config.ServiceConfig)
 local ShopConfig = require(Shared.Config.ShopConfig)
 local WorldConfig = require(Shared.Config.WorldConfig)
+local HairStyles = require(Shared.Hair.HairStyles)
 local Format = require(Shared.Utilities.Format)
 local Signal = require(Shared.Utilities.Signal)
 local TableUtil = require(Shared.Utilities.TableUtil)
@@ -256,6 +257,38 @@ local tests: { { name: string, run: () -> () } } = {
 			for _, id in { "OpenShop", "GreetCustomer", "CompleteHaircut", "ReceivePayment" } do
 				expect(TutorialConfig.Steps[TutorialConfig.IndexById[id]].Available, id .. " available")
 			end
+		end,
+	},
+	{
+		name = "Hair strands cover every section, grow outward and fade by position",
+		run = function()
+			local hairRoots = 0
+			for _, section in HairStyles.Sections do
+				local count = #HairStyles.Roots[section]
+				expect(count > 30, section .. " has roots (" .. count .. ")")
+				if section ~= "Beard" then
+					hairRoots += count
+				end
+			end
+			expect(hairRoots >= 450 and hairRoots <= 700, "about 500-650 hair strands per head, got " .. hairRoots)
+			for _, style in HairStyles.Styles do
+				for _, section in HairStyles.Sections do
+					for _, strand in HairStyles.Strands(style, section, 42) do
+						expect(#strand.Points >= 2 and strand.Length > 0 and strand.Width > 0, style.Name .. " strand has size")
+						for _, point in strand.Points do
+							-- Outside the head (superellipsoid, exponent 4): strands never grow into it.
+							local inside = (2 * math.abs(point.X)) ^ 4 + (2 * math.abs(point.Y)) ^ 4 + (2 * math.abs(point.Z)) ^ 4
+							expect(inside >= 1, style.Name .. " " .. section .. " strand stays outside the head")
+						end
+					end
+				end
+			end
+			-- After clippers (0.35) then razor (0.04) with a mid fade: skin low on the side, clipper length up high.
+			local state = { Length = 0.04, Fades = { "MidFade" }, FadeTop = 0.35, FadeFloor = nil }
+			local side = Vector3.new(1, 0, 0)
+			expect(math.abs(HairStyles.Effective(state, Vector3.new(0.5, -0.24, 0), side) - 0.04) < 1e-6, "fade bottom is the razor length")
+			expect(math.abs(HairStyles.Effective(state, Vector3.new(0.5, 0.25, 0), side) - 0.35) < 1e-6, "fade top is the clipper length")
+			expect(HairStyles.Effective({ Length = 0.6, FadeTop = 1 }, Vector3.zero, side) == 0.6, "no fade = plain length")
 		end,
 	},
 	{

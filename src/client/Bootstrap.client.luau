@@ -9,6 +9,7 @@ local CONTROLLER_ORDER = {
 	"UIController",
 	"PromptController",
 	"HaircutController",
+	"HairController",
 	"TutorialController",
 	"AmbientController",
 }

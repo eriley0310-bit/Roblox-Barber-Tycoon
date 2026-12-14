@@ -1,9 +1,12 @@
 --!strict
--- Customer bodies: pooled R15 rigs with colour variation, stylised sectioned hair that visibly changes
--- as it is cut, an overhead label (name / status / patience) and clip-based animation.
+-- Customer bodies: pooled R15 rigs with colour variation, sectioned hair state that changes as it is cut,
+-- an overhead label (name / status / patience) and clip-based animation.
+-- Hair strands are NOT built here: each section's state is published as model attributes
+-- (Hair<Field>_<Section>) and every client builds the strands itself (HairController + Shared.Hair.HairStyles).
 -- Animation ids are read at runtime from the Animate script Roblox generates for a default rig,
 -- so no asset ids are hard-coded here.
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -11,19 +14,15 @@ local Shared = ReplicatedStorage.Shared
 local CustomerConfig = require(Shared.Config.CustomerConfig)
 local HaircutConfig = require(Shared.Config.HaircutConfig)
 local Theme = require(Shared.Constants.Theme)
-local HairStyles = require(script.Parent.HairStyles)
+local HairStyles = require(Shared.Hair.HairStyles)
 local CustomerDetails = require(script.Parent.CustomerDetails)
 
-type HairPiece = { Part: BasePart, Weld: Weld, Spec: HairStyles.Piece }
-
-type FadeList = { any } -- HaircutConfig.Fades shapes
-
+-- HairStyles.SectionState plus how the section looks right now.
 export type HairSection = {
-	Pieces: { HairPiece },
 	Length: number, -- 0..1 of full length (styling can push it slightly above 1)
-	-- Fade: each tile sits between the shortest cut (FadeFloor) and the longest one (FadeTop) by the share
-	-- its fade shapes give it (0 = floor, 1 = top). nil = no fade, every tile is simply Length.
-	Fade: FadeList?,
+	-- Fades: each strand sits between the shortest cut (FadeFloor) and the longest one (FadeTop) by the share
+	-- its fade shapes give it (0 = floor, 1 = top). nil = no fade, every strand is simply Length.
+	Fades: { string }?,
 	FadeTop: number,
 	FadeFloor: number?, -- forced floor (0) for a fade the customer walked in with
 	Cut: boolean,
@@ -41,7 +40,6 @@ export type Rig = {
 	SkinColor: Color3,
 	HairStyle: string,
 	CutFade: string?, -- HaircutConfig.Fades key the current service leaves behind
-	HairFolder: Model,
 	Details: Model,
 	Tracks: { [string]: AnimationTrack },
 	CurrentLoop: string?,
@@ -75,11 +73,8 @@ local CustomerRig = {}
 
 local COLLISION_GROUP = "Customers"
 
-local TILE_MIN_THICK = 0.02 -- head units
-local TILE_SKIN_BELOW = 0.05 -- effective length under which a tile is shaved to skin
 local styleRng = Random.new()
 local template: Model? = nil
-local shellTemplate: MeshPart? = nil
 local animations: { [string]: Animation } = {}
 local pool: { Model } = {}
 
@@ -135,20 +130,6 @@ local function buildTemplate()
 	end
 	rig.Name = "Customer"
 	template = rig
-
-	-- Hair shells are copies of the head mesh (no face texture) so the hair follows the head's shape.
-	local head = rig:FindFirstChild("Head")
-	if head and head:IsA("MeshPart") then
-		local shell = head:Clone()
-		shell:ClearAllChildren()
-		pcall(function()
-			shell.TextureID = ""
-		end)
-		shell.Name = "HairShell"
-		shellTemplate = shell
-	else
-		warn("[CustomerRig] Head is not a MeshPart; hair shells fall back to blocks")
-	end
 end
 
 ----------------------------------------------------------------------
@@ -224,200 +205,66 @@ end
 -- Hair
 ----------------------------------------------------------------------
 
-local function lerp(a: Vector3, b: Vector3, t: number): Vector3
-	return a + (b - a) * t
-end
-
-local function shaded(base: Color3, shade: number): Color3
-	if shade >= 0 then
-		return base:Lerp(Color3.new(1, 1, 1), shade)
-	end
-	return base:Lerp(Color3.new(0, 0, 0), -shade)
-end
-
-local function orientation(rot: Vector3?): CFrame
-	local r = rot or Vector3.zero
-	return CFrame.fromOrientation(math.rad(r.X), math.rad(r.Y), math.rad(r.Z))
-end
-
-type FadeShape = {
-	Skin: number?,
-	Full: number?,
-	BackSkin: number?,
-	BackFull: number?,
-	Min: number?,
-	EarInner: number?,
-	EarOuter: number?,
-}
-
-local function ramp(value: number, low: number, high: number): number
-	if high <= low then
-		return if value >= high then 1 else 0
-	end
-	return math.clamp((value - low) / (high - low), 0, 1)
-end
-
--- Share (0..1) of the cut length one tile keeps under one fade shape.
-local function shapeShare(shape: FadeShape, spec: HairStyles.Piece): number
-	local share = 1
-	local pos = spec.Pos
-	local face = spec.Face or Vector3.zero
-	if shape.Skin and shape.Full then
-		-- Blend side -> back values by how much the tile faces backwards.
-		local back = math.clamp((face.Z - 0.3) / 0.5, 0, 1)
-		local skin = shape.Skin + ((shape.BackSkin or shape.Skin) - shape.Skin) * back
-		local full = shape.Full + ((shape.BackFull or shape.Full) - shape.Full) * back
-		local minShare = shape.Min or 0
-		share = math.min(share, minShare + (1 - minShare) * ramp(pos.Y, skin, full))
-	end
-	if shape.EarInner and shape.EarOuter then
-		local ear = HaircutConfig.EarPosition
-		local nearest = Vector3.new(if pos.X < 0 then -ear.X else ear.X, ear.Y, ear.Z)
-		share = math.min(share, ramp((pos - nearest).Magnitude, shape.EarInner, shape.EarOuter))
-	end
-	return share
-end
-
-local function fadeFactor(section: HairSection, spec: HairStyles.Piece): number
-	local share = 1
-	for _, shape in section.Fade or {} do
-		share = math.min(share, shapeShare(shape, spec))
-	end
-	return share
-end
-
--- Sizes, places and colours every piece of a section for its current length and fade.
-local function layoutSection(rig: Rig, sectionName: string)
+-- Publishes one section's state for the clients (HairController reads these attributes).
+local function publish(rig: Rig, sectionName: string)
+	local model = rig.Model
 	local section = rig.Hair[sectionName]
+	local function set(field: string, value: any)
+		model:SetAttribute("Hair" .. field .. "_" .. sectionName, value)
+	end
 	if not section then
+		for _, field in { "Len", "Fades", "FadeTop", "FadeFloor", "Tint", "Mat", "Shine" } do
+			set(field, nil)
+		end
 		return
 	end
-	local h = rig.Head.Size
-	local length = section.Length
-	for _, piece in section.Pieces do
-		local spec = piece.Spec
-		local part = piece.Part
-		local color = shaded(section.Tint, spec.Shade or 0)
-		local visible = true
-		local alpha = spec.Alpha or 0
-		if spec.Kind == "Tile" then
-			local face = spec.Face or Vector3.zAxis
-			local tangent = spec.Tangent or Vector3.xAxis
-			local effective = length
-			if section.Fade then
-				local floor = math.min(length, section.FadeFloor or length)
-				local top = math.max(floor, section.FadeTop)
-				effective = floor + fadeFactor(section, spec) * (top - floor)
-			end
-			local thick = (TILE_MIN_THICK + (spec.MaxThick or 0.08) * math.max(effective, 0)) * h.X
-			visible = effective >= TILE_SKIN_BELOW
-			-- Short tiles turn see-through so the scalp shows under the stubble: that gradient is the fade.
-			alpha = math.clamp(1 - (effective - TILE_SKIN_BELOW) / 0.25, 0, 0.72)
-			color = rig.SkinColor:Lerp(color, 0.85 + 0.15 * math.clamp(effective, 0, 1))
-			local surface = spec.Pos * h + face * (thick / 2)
-			part.Size = Vector3.new(spec.Size.X * h.X, spec.Size.Y * h.Y, thick)
-			piece.Weld.C0 = CFrame.fromMatrix(surface, tangent, Vector3.yAxis, -face)
-		else
-			local pos, size
-			if spec.Kind == "Shell" then
-				local t = math.max(length, 0)
-				pos = lerp(spec.ShortPos or spec.Pos, spec.Pos, t)
-				size = lerp(spec.ShortSize or spec.Size, spec.Size, t)
-				-- A very short top reads as stubble: lighter toward the skin and a little see-through.
-				color = rig.SkinColor:Lerp(color, math.clamp(0.5 + t * 1.6, 0.5, 1))
-				alpha = math.clamp(0.35 - t * 1.2, 0, 0.35)
-			else
-				visible = length >= (spec.MinLength or HairStyles.DefaultMinLength)
-				pos = spec.Pos
-				size = spec.Size * (0.45 + 0.55 * math.max(length, 0))
-			end
-			part.Size = size * h
-			piece.Weld.C0 = CFrame.new(pos * h) * orientation(spec.Rot)
-		end
-		part.Transparency = if visible then alpha else 1
-		part.Color = color
-		part.Material = section.Material
-		part.Reflectance = if visible then section.Shine else 0
-	end
-end
-local function newHairPart(rig: Rig, spec: HairStyles.Piece): BasePart
-	local part: BasePart
-	if spec.Kind == "Shell" and shellTemplate then
-		part = shellTemplate:Clone()
-	elseif spec.Kind == "Wedge" then
-		part = Instance.new("WedgePart")
-	elseif spec.Kind == "Ball" then
-		local ball = Instance.new("Part")
-		local mesh = Instance.new("SpecialMesh")
-		mesh.MeshType = Enum.MeshType.Sphere
-		mesh.Parent = ball
-		part = ball
-	else
-		part = Instance.new("Part")
-	end
-	part.Anchored = false
-	part.CanCollide = false
-	part.CanQuery = false
-	part.CanTouch = false
-	part.Massless = true
-	part.CastShadow = false
-	part.CollisionGroup = COLLISION_GROUP
-	part.TopSurface = Enum.SurfaceType.Smooth
-	part.BottomSurface = Enum.SurfaceType.Smooth
-	part.CFrame = rig.Head.CFrame
-	return part
+	set("Fades", if section.Fades then table.concat(section.Fades, ",") else "")
+	set("FadeTop", section.FadeTop)
+	set("FadeFloor", section.FadeFloor)
+	set("Tint", section.Tint)
+	set("Mat", section.Material.Name)
+	set("Shine", section.Shine)
+	set("Len", section.Length) -- last: clients treat Len as "this section exists"
 end
 
-local function addSection(rig: Rig, sectionName: string, specs: { HairStyles.Piece }, color: Color3, fade: FadeList?)
-	local section: HairSection = {
-		Pieces = {},
+local function addSection(rig: Rig, sectionName: string, color: Color3, fades: { string }?)
+	rig.Hair[sectionName] = {
 		Length = 1,
-		Fade = fade,
+		Fades = fades,
 		FadeTop = 1,
-		FadeFloor = if fade then 0 else nil, -- an existing fade is already down to skin at its bottom
+		FadeFloor = if fades then 0 else nil, -- an existing fade is already down to skin at its bottom
 		Cut = false,
 		Tint = color,
 		Material = Enum.Material.SmoothPlastic,
 		Shine = 0,
 	}
-	for index, spec in specs do
-		local part = newHairPart(rig, spec)
-		part.Name = string.format("Hair_%s_%d", sectionName, index)
-		local weld = Instance.new("Weld")
-		weld.Part0 = rig.Head
-		weld.Part1 = part
-		weld.Parent = part
-		part.Parent = rig.HairFolder
-		table.insert(section.Pieces, { Part = part, Weld = weld, Spec = spec })
-	end
-	rig.Hair[sectionName] = section
-	layoutSection(rig, sectionName)
+	publish(rig, sectionName)
 end
 
--- Fade shapes that apply to a section (sides and back only), or nil.
-local function fadeShapes(fadeName: string?, sectionName: string): FadeList?
-	if not fadeName or sectionName == "Top" or sectionName == "Beard" then
+-- Fade that applies to a section (sides and back only), or nil.
+local function fadeNames(fadeName: string?, sectionName: string): { string }?
+	if not fadeName or sectionName == "Top" or sectionName == "Beard" or not HaircutConfig.Fades[fadeName] then
 		return nil
 	end
-	local shape = HaircutConfig.Fades[fadeName]
-	return if shape then { shape :: FadeShape } else nil
+	return { fadeName }
 end
 
--- Both fades apply (the lower share wins per tile): cutting never grows hair back.
-local function combineFades(a: FadeList?, b: FadeList?): FadeList?
+-- Both fades apply (the lower share wins per strand): cutting never grows hair back.
+local function combineFades(a: { string }?, b: { string }?): { string }?
 	if not a then
 		return b
 	elseif not b then
 		return a
 	end
 	local out = table.clone(a)
-	for _, shape in b do
-		if not table.find(out, shape) then
-			table.insert(out, shape)
+	for _, name in b do
+		if not table.find(out, name) then
+			table.insert(out, name)
 		end
 	end
 	return out
 end
+
 ----------------------------------------------------------------------
 -- Animation
 ----------------------------------------------------------------------
@@ -529,10 +376,9 @@ function CustomerRig.Acquire(appearance: Appearance): Rig
 	emitter.Parent = head
 
 	local style = (appearance.HairStyle and HairStyles.ByName(appearance.HairStyle)) or HairStyles.Pick(styleRng)
-	local hairFolder = Instance.new("Model")
-	hairFolder.Name = "Hair"
-	hairFolder.Parent = model
 	model:SetAttribute("HairStyle", style.Name)
+	model:SetAttribute("HairSeed", styleRng:NextInteger(1, 1000000)) -- same strands on every client
+	model:SetAttribute("SkinColor", appearance.Skin)
 
 	local rig: Rig = {
 		Model = model,
@@ -544,7 +390,6 @@ function CustomerRig.Acquire(appearance: Appearance): Rig
 		SkinColor = appearance.Skin,
 		HairStyle = style.Name,
 		CutFade = nil,
-		HairFolder = hairFolder,
 		Details = CustomerDetails.Apply(model, appearance),
 		Tracks = {},
 		CurrentLoop = nil,
@@ -561,12 +406,15 @@ function CustomerRig.Acquire(appearance: Appearance): Rig
 	}
 
 	for _, sectionName in { "Top", "LeftSide", "RightSide", "Back" } do
-		addSection(rig, sectionName, style.Sections[sectionName], appearance.Hair, fadeShapes(appearance.Fade, sectionName))
+		addSection(rig, sectionName, appearance.Hair, fadeNames(appearance.Fade, sectionName))
 	end
 	model:SetAttribute("Fade", appearance.Fade)
 	if appearance.Beard then
-		addSection(rig, "Beard", HairStyles.Beard, appearance.Hair)
+		addSection(rig, "Beard", appearance.Hair)
+	else
+		publish(rig, "Beard") -- clears a pooled body's old beard
 	end
+	CollectionService:AddTag(model, HairStyles.Tag) -- after the attributes: clients may build hair now
 
 	table.insert(rig.Connections, humanoid.Running:Connect(function(speed: number)
 		if rig.Seated then
@@ -588,7 +436,7 @@ function CustomerRig.Release(rig: Rig)
 		track:Destroy()
 	end
 	table.clear(rig.Tracks)
-	rig.HairFolder:Destroy()
+	CollectionService:RemoveTag(rig.Model, HairStyles.Tag) -- clients drop their strands
 	rig.Details:Destroy()
 	table.clear(rig.Hair)
 	rig.Billboard:Destroy()
@@ -659,7 +507,7 @@ function CustomerRig.ApplyTool(rig: Rig, sectionName: string, toolId: string)
 			section.FadeTop = math.min(section.FadeTop, tool.CutLength)
 		end
 		section.Length = math.min(section.Length, tool.CutLength)
-		section.Fade = combineFades(section.Fade, fadeShapes(rig.CutFade, sectionName))
+		section.Fades = combineFades(section.Fades, fadeNames(rig.CutFade, sectionName))
 		section.Tint, section.Material, section.Shine = rig.HairColor, Enum.Material.SmoothPlastic, 0
 		rig.Emitter.Color = ColorSequence.new(rig.HairColor)
 		rig.Emitter:Emit(12)
@@ -671,7 +519,7 @@ function CustomerRig.ApplyTool(rig: Rig, sectionName: string, toolId: string)
 	elseif tool.Effect == "Style" then
 		section.Tint, section.Material, section.Shine = rig.HairColor:Lerp(Color3.new(1, 1, 1), 0.1), Enum.Material.SmoothPlastic, 0.08 -- product shine
 	end
-	layoutSection(rig, sectionName)
+	publish(rig, sectionName)
 end
 
 -- The fade a haircut leaves behind (HaircutConfig.ServiceFades), set when the customer picks a service.
