@@ -1,7 +1,7 @@
 # Testing
 
 ## What has actually been done
-- Unit tests run in Studio during Play (17/17 on 2026-12-14). Manual rows below say RUN with a date when checked;
+- Unit tests run in Studio during Play (21/21 on 2026-12-14). Manual rows below say RUN with a date when checked;
   anything without one is NOT RUN.
 - Gameplay tests are driven through the Studio-only `ServerStorage.BarberTestBridge` (see CLAUDE.md).
 - Studio playtests with API access use the live DataStore, so test runs change the tester's real save.
@@ -9,7 +9,8 @@
 ## Automated (pure logic)
 `require(game.ServerScriptService.Server.Tests.UnitTests).Run()` in the server command bar during Play.
 Covers: Format, Validate, TableUtil, Signal, Migrations, DefaultData, config consistency, stage plans, satisfaction
-and business maths, customer state machine, tutorial config, hair strands/fades, plot ring layout.
+and business maths, customer state machine, tutorial config, hair strands/fades, plot ring layout, equipment maths, furniture placement
+and saved-layout cleanup.
 
 ## Manual checklist - Phase 1 (NOT RUN unless marked)
 
@@ -59,17 +60,17 @@ Starter shop has 1 chair and 3 waiting seats; customer cap = stations + chairs +
 | 1 | Click GEAR on the left rail | Store pops open with Cutting / Styling tabs, one row per tool at LV 1/3 | Pass |
 | 2 | Buy a tool you can afford | Cash drops by the price, toast, row shows the next level and price | Pass (Clippers Pro, $350) |
 | 3 | Buy a tool you can't afford | "You don't have enough cash" toast above the store, nothing changes | Pass |
-| 4 | Buy past level 3 | `EquipmentMaxed`, row shows flat MAXED! | NOT RUN (unit test covers the maths) |
-| 5 | Haircut with an upgraded tool | That tool's stages have a wider zone and slower bar; other stages unchanged | Pass (0.364 vs 0.28) |
-| 6 | Rejoin after buying | Levels kept | NOT RUN |
-| 7 | Phone size / gamepad | Store fits and can be used | NOT RUN |
+| 4 | Buy past level 3 | `EquipmentMaxed`, row shows flat MAXED! | Pass (Clippers Elite with a real click; clicking MAXED! changes nothing) |
+| 5 | Haircut with an upgraded tool | That tool's stages have a wider zone and slower bar; other stages unchanged | Pass (Pro 0.364 vs 0.28; Elite 0.448, sweep 2.38 s) |
+| 6 | Rejoin after buying | Levels kept | Pass (stop and restart Play) |
+| 7 | Phone size / gamepad | Store fits and can be used | Rail on a phone: pass (lifted above the shop card). Store on a phone, gamepad: NOT RUN |
 
-## Manual checklist - M2 build mode (RUN 2026-12-14 through the test bridge unless noted)
+## Manual checklist - M2 build mode (RUN 2026-12-14 unless noted)
 
 | # | Scenario | Expected | Result |
 | --- | --- | --- | --- |
-| 1 | Press B or the BUILD square | Bottom panel with the catalog; grid and red no-build areas on the shop floor | Panel: pass. Grid on screen: NOT SEEN (viewport not rendering) |
-| 2 | Pick Waiting Chair, aim at the floor | Box snaps to the grid, lime when free, red when blocked; R turns it | Pass with real mouse moves (snap cell, lime / red read from the box; on screen NOT SEEN) |
+| 1 | Press B or the BUILD square | Overhead camera, roof hidden; bottom panel with the catalog; grid and red no-build areas on the shop floor | Pass (screenshots) |
+| 2 | Pick Waiting Chair, aim at the floor | Box snaps to the grid, lime when free, red when blocked; R turns it | Pass (real mouse moves, seen on screen) |
 | 3 | Buy a chair / a second station | Cash drops, toast, item appears, station or seat usable | Pass |
 | 4 | Place on the entrance, staff door or another item | Refused, nothing charged | Pass |
 | 5 | Move an item with a turn | Item rebuilt at the new cell | Pass |
@@ -78,8 +79,11 @@ Starter shop has 1 chair and 3 waiting seats; customer cap = stations + chairs +
 | 8 | Rejoin after editing | Layout kept | Pass (stop and restart Play) |
 | 9 | Open with the extra chair | Customers use it; cap = stations + chairs + 2 | Pass (7) |
 | 10 | Real mouse clicks | Click on a blocked cell does nothing; click on a free cell buys there; click an item selects it (highlight, MOVE / SELL $45); MOVE then click moves it; SELL refunds | Pass (2026-12-14, overhead camera held by the test) |
-| 10b | Touch, gamepad, phone size | Same with tap + PLACE, and A / Y / B | NOT RUN |
+| 10b | Touch, gamepad, phone size | Same with tap + PLACE, and A / Y / B | Phone size (Galaxy A06): pass, panel clear of the shop card, room fits above it. Touch, gamepad: NOT RUN |
 | 11 | Station placed mid-room | Customers and barber still reach it | Customer: pass (walked in and sat, cell (1, 6)). Barber haircut there: NOT RUN |
+| 12 | Move the welcome desk | Customers check in at its new spot | Pass (cell (1, 6)) |
+| 13 | Click the shelf, then the lamp (floor under it) | Selected with MOVE / BACK only; MOVE + click moves it; kept after rejoin | Pass |
+| 14 | Leave build mode | Player's camera and view back, roof and ceiling lights shown, grid gone | Pass |
 
 ## Required scenarios not yet applicable
 Pathfinding failure, employee removal, campaign expiry: arrive with Phases 4-5.

@@ -37,7 +37,9 @@ local ROW_COLORS: { [string]: string } = {
 
 local levels: { [string]: number } = {}
 local store: ScreenGui? = nil
-local busy = false
+local buyingSince: number? = nil -- os.clock() of the BUY request in flight
+local BUY_TIMEOUT = 10 -- a request the server never answers stops blocking new BUY clicks after this
+local latestRequest = 0 -- replies to older requests are dropped, so a slow one can't undo newer levels
 
 local function cash(): number
 	local state = StateController.Get()
@@ -96,27 +98,70 @@ local function applyLevels(result: any)
 	refreshRows()
 end
 
-local function fetch()
+local function request(remote: string, ...: any)
+	latestRequest += 1
+	local id = latestRequest
+	local args = table.pack(...)
 	local ok, result = pcall(function()
-		return Network.Function("GetEquipment"):InvokeServer()
+		return Network.Function(remote):InvokeServer(table.unpack(args, 1, args.n))
 	end)
-	if ok then
+	if ok and id == latestRequest then
 		applyLevels(result)
 	end
 end
 
+local function fetch()
+	request("GetEquipment")
+end
+
 local function buy(toolId: any)
-	if busy or type(toolId) ~= "string" then
+	local since = buyingSince
+	if type(toolId) ~= "string" or (since and os.clock() - since < BUY_TIMEOUT) then
 		return
 	end
-	busy = true
-	local ok, result = pcall(function()
-		return Network.Function("BuyEquipment"):InvokeServer(toolId)
-	end)
-	busy = false
-	if ok then
-		applyLevels(result)
+	local started = os.clock()
+	buyingSince = started
+	request("BuyEquipment", toolId)
+	if buyingSince == started then
+		buyingSince = nil
 	end
+end
+
+-- The rail sits centred on the left edge. On a short (phone) screen that runs into the shop card in the
+-- bottom-left corner, so the rail is lifted to end just above the card.
+local function keepRailAboveShopCard(playerGui: PlayerGui, hud: ScreenGui)
+	local found = hud:FindFirstChild("Root")
+	if not found or not found:IsA("GuiObject") then
+		return
+	end
+	local root = found :: GuiObject
+	task.spawn(function()
+		local mainHud = playerGui:WaitForChild("MainHUD", 20)
+		local panel = mainHud and mainHud:WaitForChild("ShopPanel", 20)
+		if not panel or not panel:IsA("GuiObject") then
+			return
+		end
+		local card = panel :: GuiObject
+		local function fit()
+			local cardTop = card.AbsolutePosition.Y - hud.AbsolutePosition.Y
+			local height = root.AbsoluteSize.Y
+			if not card.Visible or hud.AbsoluteSize.Y / 2 + height / 2 <= cardTop - 8 then
+				root.Position = UDim2.new(0, 22, 0.5, 0)
+			else
+				root.Position = UDim2.new(0, 22, 0, math.max(height / 2 + 8, cardTop - 8 - height / 2))
+			end
+		end
+		fit()
+		for _, signal in {
+			card:GetPropertyChangedSignal("AbsolutePosition"),
+			card:GetPropertyChangedSignal("AbsoluteSize"),
+			card:GetPropertyChangedSignal("Visible"),
+			root:GetPropertyChangedSignal("AbsoluteSize"),
+			hud:GetPropertyChangedSignal("AbsoluteSize"),
+		} do
+			signal:Connect(fit)
+		end
+	end)
 end
 
 local function build(playerGui: PlayerGui)
@@ -152,6 +197,7 @@ local function build(playerGui: PlayerGui)
 
 	FolkStudUI.live(gui, { buy = buy })
 	FolkStudUI.hudLive(hud, { FolkEquipment = gui }) -- also runs M.live on the rail
+	keepRailAboveShopCard(playerGui, hud)
 
 	-- Fresh levels and affordability every time the store opens.
 	gui:GetPropertyChangedSignal("Enabled"):Connect(function()

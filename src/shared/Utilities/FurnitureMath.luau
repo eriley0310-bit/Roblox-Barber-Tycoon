@@ -96,6 +96,20 @@ function FurnitureMath.Find(layout: { Placement }, id: string): (Placement?, num
 	return nil, nil
 end
 
+-- The placement whose footprint covers a shop-local floor point, if any.
+function FurnitureMath.At(layout: { Placement }, x: number, z: number): Placement?
+	local cell = FurnitureConfig.Cell
+	local origin = FurnitureConfig.Origin
+	local cx, cz = (x - origin.X) / cell, (z - origin.Z) / cell
+	for _, p in layout do
+		local w, d = FurnitureMath.Footprint(p.Item, p.R)
+		if cx >= p.X and cx < p.X + w and cz >= p.Z and cz < p.Z + d then
+			return p
+		end
+	end
+	return nil
+end
+
 -- A fresh id ("F<n>") not used in the layout.
 function FurnitureMath.NextId(layout: { Placement }): string
 	local highest = 0

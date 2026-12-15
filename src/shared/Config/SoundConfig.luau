@@ -46,6 +46,15 @@ local sounds: { [string]: Sound } = {
 	},
 }
 
+-- Frozen all the way down, so no caller can change a sound for everyone else.
+for _, sound in sounds do
+	for _, note in sound.Notes do
+		table.freeze(note)
+	end
+	table.freeze(sound.Notes)
+	table.freeze(sound)
+end
+
 return table.freeze({
 	Asset = "rbxassetid://106984966606682", -- Cartoon Pop - Daily Sounds
 	MasterVolume = 0.8, -- matches the default PlayerData.Settings.SfxVolume

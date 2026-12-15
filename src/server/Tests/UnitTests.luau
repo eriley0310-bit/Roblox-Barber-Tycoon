@@ -451,8 +451,14 @@ local tests: { { name: string, run: () -> () } } = {
 			})
 			-- F1 and F2 survive, F3 / Sofa / junk are dropped, and the three fixtures come back at their defaults.
 			expect(#cleaned == 5, "kept only the valid entries plus the fixtures")
-			expect(#FurnitureMath.Sanitize({ { Id = "F2", Item = "WaitingChair", X = 17, Z = 4, R = 1 } }) == #FurnitureConfig.DefaultLayout, "no station -> default layout")
+			-- No station: the chair is kept and the default station comes back with the fixtures.
+			local noStation = FurnitureMath.Sanitize({ { Id = "F2", Item = "WaitingChair", X = 17, Z = 4, R = 1 } })
+			expect(#noStation == 5 and FurnitureMath.Count(noStation, "BarberStation") == 1, "no station -> station restored")
 			expect(FurnitureMath.NextId(layout) == "F5", "next id")
+			-- The default station covers cells 2..6 x 0..5: its middle is found, a free floor point is not.
+			local hitStation = FurnitureMath.At(layout, -19 + 4 * 2 + 1, -14 + 3 * 2)
+			expect(hitStation ~= nil and hitStation.Id == "F1", "point inside the station")
+			expect(FurnitureMath.At(layout, -19 + 8 * 2 + 1, -14 + 6 * 2 + 1) == nil, "free floor point")
 			expect(select(2, try("ReceptionDesk", 1, 1, 0)) ~= nil, "desk can't go on the station")
 			expect(FurnitureMath.SellPrice("WaitingChair") == math.floor(FurnitureConfig.Items.WaitingChair.Price * FurnitureConfig.SellFraction), "sell price")
 		end,

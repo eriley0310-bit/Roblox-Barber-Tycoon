@@ -91,16 +91,6 @@ function UISounds.Play(name: string)
 	end
 end
 
--- Hover and press sounds for a plain GuiButton (the Folk Stud kit wires its own buttons).
-function UISounds.Attach(button: GuiButton)
-	button.MouseEnter:Connect(function()
-		UISounds.Play("Hover")
-	end)
-	button.Activated:Connect(function()
-		UISounds.Play("Press")
-	end)
-end
-
 setup()
 
 return UISounds

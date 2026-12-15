@@ -172,6 +172,10 @@ local function saveProfile(profile: Profile, release: boolean): boolean
 	if not profile.Persistent then
 		return true
 	end
+	-- A queued autosave must not write after the final save: it would lock the record to this server again.
+	if not release and profile.Released then
+		return false
+	end
 	-- Serialize saves per profile.
 	while profile.Saving do
 		if not release then

@@ -1,6 +1,6 @@
 # Development Status
 
-**Current milestone:** M2 (Phase 3 - equipment): equipment store and build mode with a saved layout done and tested in Studio (build mode visuals not yet seen on screen)
+**Current milestone:** M2 (Phase 3) done: equipment store, build mode with a saved layout and movable fixtures, verified in Studio 2026-12-14 (touch and gamepad not yet checked). Next: Phase 4 (employees).
 **Data schema version:** 1 (unchanged; M1 adds no saved fields)
 
 ## Verified in Studio (M0 playtest, Phase 1 code)
@@ -122,16 +122,21 @@ Run through `BarberTestBridge` (new Studio-only command `SetPatience`). Details 
 - Checked: screenshots before/after tool pick, full cut paid $15, camera restored, unit tests 16/16.
 - Not checked: mobile/small screens (panel scales via UIScale), emoji look on other platforms.
 
-## M2 build mode and saved layout (server and logic verified in Studio, 2026-12-14; visuals NOT seen)
-- Barber stations and waiting chairs are furniture: one Model per placement (`Furniture_<Id>`, attributes
-  `FurnitureId` / `Item`) under the shop's `Furniture` folder, built by `ShopBuilder.BuildItem` from the saved layout.
-  `ShopConfig.Stations` / `WaitingSeatX/Z` are gone; the side tables between the old fixed chairs were dropped.
+## M2 build mode and saved layout (verified in Studio, 2026-12-14)
+- Furniture = barber stations, waiting chairs and three fixtures (welcome desk, grooming products shelf, floor lamp).
+  One Model per placement (`Furniture_<Id>`, attributes `FurnitureId` / `Item`) under the shop's `Furniture` folder,
+  built by `ShopBuilder.BuildItem` from the saved layout. `ShopConfig.Stations` / `WaitingSeatX/Z` are gone; the side
+  tables between the old fixed chairs were dropped.
 - `FurnitureConfig`: 2-stud grid over the inner floor (19 x 14 cells), catalog (Barber Station $600, max 4; Waiting
-  Chair $90, max 8; at least 1 of each), no-build areas (entrance and reception, shop control, staff door, wash
-  station, shelf, coat rack, lamp, plants), selling refunds 50%. Default layout = the old fixed positions.
+  Chair $90, max 8; at least 1 of each). Fixtures (min = max = 1, price 0) can be moved and turned, not bought or
+  sold. No-build areas: entrance walkway, shop control, staff door, wash station, coat rack, plants. Selling refunds
+  50%. Default layout = the old fixed positions.
+- The desk's check-in spot is inside its footprint and `Markers.ReceptionSpot` follows the desk, so customers check in
+  wherever it stands.
 - `FurnitureMath` (shared, pure): footprint with quarter turns, snapping, `CanPlace` (grid, blocked areas, overlaps,
-  NaN / fractions / bad rotation), `Sanitize` for saves (drops bad entries; an empty or below-minimum save becomes the
-  default layout).
+  NaN / fractions / bad rotation), `At` (the item covering a floor point), `Sanitize` for saves (drops bad entries; an
+  item below its minimum gets its default placement back, e.g. fixtures in saves from before they could move; only
+  if that spot is taken does the layout fall back to the default).
 - Saved in the existing `FurniturePlacements` list ({ Id, Item, X, Z, R }): no schema change. `ShopService` cleans the
   layout before building the shop.
 - `FurnitureService` (server, single writer of the layout): remotes `GetFurniture`, `EditFurniture(action, args)`
@@ -141,22 +146,30 @@ Run through `BarberTestBridge` (new Studio-only command `SetPatience`). Details 
 - Customer cap now follows the furniture: stations + waiting chairs + `ExtraCustomersPerShop` (2), at most
   `MaxCustomersPerShop` (14). Starter shop: still 6.
 - Client `BuildController`: BUILD square on the left rail (hammer) or B. Folk Stud bottom panel with the catalog,
-  PLACE / TURN [R] / CANCEL [Q] while placing, MOVE / SELL / BACK for a clicked item, DONE [B]. Client-only grid lines,
-  red no-build areas and a lime / red ghost box (with a strip on the side the sitter faces) snapped under the mouse,
-  the last tap, or the screen centre on a gamepad. Gamepad: A places or selects, Y turns, B backs out.
-- Checked in Studio: unit tests 21/21; default layout matches the old positions; via the test bridge (same code path as
-  the remote) buy a chair, buy a second station, move a chair with a turn, sell the second station (+50%),
-  refused: blocked spot, selling the last station, editing while open; cash matched every step; layout kept after
-  stopping and restarting Play; customers sat in the moved chair and the cap let in exactly 7 (1 + 4 + 2). Build
-  panel screenshot: catalog and placing rows show; the ghost turns red on a blocked cell (read from its colour).
-- Also checked with real mouse input (overhead camera held by the test script): a click on a blocked cell does
-  nothing, a click on a free cell buys there, clicking an item selects it (highlight, MOVE / SELL $45), MOVE + click
-  moves it, SELL refunds; R / Q keys work. A customer walked to a station placed mid-room (cell (1, 6)) and sat.
-- NOT checked: anything by eye. Studio's 3D view stopped drawing during these tests (a bright test block in front of
-  the camera did not show either; the UI still drew), so the grid, box, highlight and furniture look are unseen.
-  Also not checked: touch, gamepad, phone sizes, a haircut at a mid-room station.
-- Test leftovers in the saved layout: an extra waiting chair (F5, mid-room at cell (12, 4), turned) and a second
-  barber station (F6, mid-left at cell (1, 6)). Sell them in build mode ($45 and $300) if you don't want them.
+  PLACE / TURN [R] / CANCEL [Q] while placing, MOVE / SELL / BACK for a clicked item (MOVE / BACK only for fixtures),
+  DONE [B]. Client-only grid lines, red no-build areas and a lime / red ghost box (with a strip on the side the sitter
+  faces) snapped under the mouse, the last tap, or the screen centre on a gamepad. Gamepad: A places or selects, Y
+  turns, B backs out. Clicking the floor inside an item's footprint also selects it (the lamp is too thin to hit).
+- Build camera: entering switches to a fixed overhead view (75 degrees) that fits the floor between the top of the
+  screen and the build panel; the roof, ceiling lights, fan and pendants are hidden locally. Leaving gives back the
+  player's camera and view and shows the roof again. No zoom or pan.
+- The panel stays clear of the shop card in the bottom-left corner (shrinks if there is not enough room); on short
+  screens `EquipmentController` lifts the GEAR / BUILD rail above the shop card.
+- Checked in Studio: unit tests 21/21; via the test bridge (same code path as the remote) buy, move with a turn, sell,
+  refusals (blocked spot, last station, editing while open), cash matched every step; layout kept after restarting
+  Play; customers sat in a moved chair and the cap let in exactly 7 (1 + 4 + 2).
+- Checked by eye with real mouse clicks (2026-12-14): grid, red no-build areas, lime / red ghost box, yellow
+  highlight; a click on a blocked cell does nothing, a free cell buys there, MOVE + click moves, SELL refunds, R / Q
+  keys work. Desk moved to cell (1, 6): its check-in spot moved and a customer checked in there, then went to a
+  station. Shelf and lamp moved with clicks (hint: "you can move it but not sell it", no SELL button); fixture moves
+  kept after restarting Play; camera, roof and grid gone after leaving build mode.
+- Phone (Device Simulator, Galaxy A06 800 x 360): before the fixes the build panel covered the shop card and the rail
+  overlapped the shop card; now the panel sits right of the card with the room above it, and the rail clears the card.
+- Not checked: touch and gamepad input, a haircut at a mid-room station. Wall decor (clock, poster, price board) is
+  fixed, so the shelf can stand in front of the price board.
+- Test leftovers in the saved layout: an extra waiting chair (F5, cell (12, 4), turned), a second barber station (F6,
+  cell (5, 0)), the desk at (1, 6), the shelf at (0, 9) and the lamp at (15, 10). Sell F5 / F6 in build mode ($45 and
+  $300) and move the fixtures back if you don't want them.
 
 ## M2 equipment store (verified in Studio playtest, 2026-12-14)
 - Equipment = the 7 haircut tools (`EquipmentConfig`), each level 1-3: Starter (free) -> Pro -> Elite, bought in order.
@@ -172,8 +185,11 @@ Run through `BarberTestBridge` (new Studio-only command `SetPatience`). Details 
 - Checked: unit tests 19/19; store opens from the rail; buy Clippers Pro ($350) via the remote; row shows Pro, LV 2/3,
   next ELITE $1,400; unaffordable buy refused with a toast on top; affordable rows glint; Basic Haircut zone 0.364 on the
   clippers stage (Pro) and 0.28 on the scissors stage (level 1); cut paid. Test purchase reverted afterwards.
-- Not checked: Elite level in a cut, Styling tab scroll and tab jump, phone sizes, gamepad/keyboard navigation of the
-  store. Tool icons are emoji (no art yet) and get no black outline. Prices are placeholders.
+- Elite (2026-12-14): Clippers Elite bought with a real click ($1,400), the row shows MAXED! and clicking it does
+  nothing; in a Buzz Cut the clippers stage got zone 0.448 and sweep 2.38 s (0.28 x 1.6, 1.7 x 1.4) and the cut paid;
+  levels kept after restarting Play.
+- Not checked: Styling tab scroll and tab jump, the store on a phone, gamepad/keyboard navigation of the store. Tool
+  icons are emoji (no art yet) and get no black outline. Prices are placeholders.
 
 ## Folk Stud top bar (verified in Studio playtest, 2026-12-14)
 - The cash / reputation / rank bar is the kit's white sheet as a bar (white, 4 px black outline, 14 corners, faint
@@ -210,6 +226,22 @@ Run through `BarberTestBridge` (new Studio-only command `SetPatience`). Details 
   Success in order. Not checked: how it sounds by ear (pitch, volume and filter values are in `SoundConfig`),
   haircut panel buttons during a cut; `Settings.SfxVolume` is not read yet (fixed `MasterVolume`).
 
+## Fixes from the Graphify PR reviews (PRs 1 and 2, 2026-12-15)
+- `DataService.saveProfile`: an autosave queued before a player left no longer writes after the final save (it
+  would have locked the record to this server again). Not run in Studio: Studio disconnected before the restart check.
+- `EquipmentController`: only the newest GetEquipment / BuyEquipment reply is applied; a BUY the server never answers
+  stops blocking new clicks after 10 s. Checked: Razor Pro bought with a real click ($250), row updated.
+- `HaircutController`: a stage with no timing of its own uses the session's, not the previous stage's; the progress
+  bar counts required stages only and stops at 100%. Checked: Basic Haircut with the optional comb step done, bar
+  peaked at exactly 100%; clippers 0.448, scissors 0.364, comb 0.280.
+- `BuildController`: PLACE switches off when the pointer leaves the floor (checked); a dragged finger moves the box
+  (touch not run). `UISounds.Attach` (unused) removed; `SoundConfig` sound entries frozen all the way down.
+- Not changed, with reasons: toast and hit-flash tweens (a new tween on the same property cancels the old one);
+  `EquipmentMath.Levels` (Luau iterates plain tables without `pairs`); `os.clock` in `UISounds` (it tracks real time,
+  the minigame marker uses it); touch inset (`InputObject.Position` leaves out the top bar inset, the ray needs it);
+  `ResetEquipment` purchase keys (test command only; real purchases are meant to be exactly-once); toast gradient
+  (the reviewer marked it "no change needed").
+
 ## Blocked on user (Studio)
 1. Plugins > Manage Plugins > Rojo: allow script injection, then connect Rojo to `localhost:34872`.
 2. Workspace > `PlayerScriptsUseInputActionSystem` = Enabled (scripts cannot set it).
@@ -236,5 +268,5 @@ Run through `BarberTestBridge` (new Studio-only command `SetPatience`). Details 
    should advance one stage. Done: the last player's final save is no longer lost at shutdown (BindToClose now waits
    for saves `PlayerRemoving` already started; checked in Studio 2026-12-14: +37 cash survived stopping and restarting
    Play against the live DataStore).
-3. M2: look at build mode on screen (grid, ghost, real clicks, touch, gamepad) and check NPC pathing around moved
-   stations; then decor items if wanted.
+3. Phase 4 (employees). Leftover M2 checks: touch and gamepad in build mode and the store, a haircut at a
+   mid-room station; decor items if wanted.

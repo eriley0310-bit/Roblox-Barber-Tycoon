@@ -54,7 +54,9 @@ local shopCF = CFrame.new()
 
 -- UI
 local gui: ScreenGui
-local panel: Frame
+local panel: Frame -- the stud sheet the rows sit on
+local panelFrame: Frame -- the whole panel (sheet and outline), bottom centre
+local fitPanel: () -> () = function() end
 local hintLabel: TextLabel
 local warnLabel: TextLabel
 local catalogRow: Frame
@@ -243,6 +245,9 @@ local function hideGhost()
 	end
 	candidate = nil
 	candidateOk = false
+	if placeButton then
+		placeButton.Active = false
+	end
 end
 
 local function select(id: string?)
@@ -425,7 +430,8 @@ local function updateGhost()
 	placeButton.Active = candidateOk
 end
 
--- Clicking or tapping a placed item selects it.
+-- Clicking or tapping a placed item selects it. Thin items (the lamp) are hard to hit from above, so a click on
+-- the floor inside an item's footprint selects it too.
 local function trySelect(point: Vector2)
 	local shop = shopModel
 	local folder = shop and shop:FindFirstChild("Furniture")
@@ -442,6 +448,105 @@ local function trySelect(point: Vector2)
 		end
 		inst = inst.Parent
 	end
+	local plane = floorPlane
+	local floorHit = plane and castAt(point, { plane })
+	if floorHit then
+		local localPoint = shopCF:PointToObjectSpace(floorHit.Position)
+		local under = FurnitureMath.At(layout, localPoint.X, localPoint.Z)
+		if under then
+			select(under.Id)
+		end
+	end
+end
+
+----------------------------------------------------------------------
+-- Build camera: an angled overhead view of the whole floor with the roof hidden (locally) so the room shows.
+----------------------------------------------------------------------
+
+local CAMERA_PITCH = math.rad(75) -- how steeply the build camera looks down
+local savedCameraType: Enum.CameraType? = nil
+local savedCameraCFrame: CFrame? = nil -- the player's view, given back on exit
+local hiddenParts: { BasePart } = {}
+local CEILING_PROPS = { CeilingFan = true, CeilingLight = true, Pendant = true }
+
+local function setRoofHidden(hidden: boolean)
+	for _, part in hiddenParts do
+		part.LocalTransparencyModifier = 0
+	end
+	table.clear(hiddenParts)
+	local shop = shopModel
+	if not hidden or not shop then
+		return
+	end
+	-- The roof (with its ceiling) and everything hanging from it would block the view from above.
+	local covers: { Instance } = {}
+	local roof = shop:FindFirstChild("Roof")
+	if roof then
+		table.insert(covers, roof)
+	end
+	for _, d in shop:GetDescendants() do
+		if CEILING_PROPS[d.Name] then
+			table.insert(covers, d)
+		end
+	end
+	for _, cover in covers do
+		for _, d in cover:GetDescendants() do
+			if d:IsA("BasePart") then
+				d.LocalTransparencyModifier = 1
+				table.insert(hiddenParts, d)
+			end
+		end
+	end
+end
+
+-- Far enough back that the floor grid fits the band between the top of the screen and the build panel, tilted
+-- so the floor's centre sits in the middle of that band.
+local function buildCameraCFrame(camera: Camera): CFrame
+	local cell = FurnitureConfig.Cell
+	local origin = FurnitureConfig.Origin
+	local width, depth = FurnitureConfig.Columns * cell, FurnitureConfig.Rows * cell
+	local view = camera.ViewportSize
+	local inset = GuiService:GetGuiInset()
+	local bandTop = inset.Y
+	local bandBottom = view.Y
+	if panelFrame and gui.Enabled then
+		bandBottom = math.clamp(panelFrame.AbsolutePosition.Y + inset.Y, view.Y * 0.4, view.Y)
+	end
+	local tanV = math.tan(math.rad(camera.FieldOfView) / 2)
+	local tanH = tanV * view.X / math.max(view.Y, 1)
+	local band = (bandBottom - bandTop) / math.max(view.Y, 1)
+	local fitWidth = (width * 0.55) / tanH
+	local fitDepth = (depth * math.sin(CAMERA_PITCH) * 0.6) / (tanV * band)
+	local distance = math.max(fitWidth, fitDepth)
+	local centre = floorAt(origin.X + width / 2, origin.Z + depth / 2, 0).Position
+	local back = shopCF:VectorToWorldSpace(Vector3.new(0, math.sin(CAMERA_PITCH), math.cos(CAMERA_PITCH)))
+	local bandMiddle = (bandTop + bandBottom) / 2 / math.max(view.Y, 1) -- 0 = top of the screen, 1 = bottom
+	local tilt = math.atan((1 - 2 * bandMiddle) * tanV)
+	return CFrame.lookAt(centre + back * distance, centre) * CFrame.Angles(-tilt, 0, 0)
+end
+
+local function holdBuildCamera()
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	if camera.CameraType ~= Enum.CameraType.Scriptable then
+		savedCameraType = savedCameraType or camera.CameraType
+		savedCameraCFrame = savedCameraCFrame or camera.CFrame
+		camera.CameraType = Enum.CameraType.Scriptable
+	end
+	camera.CFrame = buildCameraCFrame(camera)
+end
+
+local function releaseBuildCamera()
+	local camera = workspace.CurrentCamera
+	if camera then
+		camera.CameraType = savedCameraType or Enum.CameraType.Custom
+		if savedCameraCFrame then
+			camera.CFrame = savedCameraCFrame
+		end
+	end
+	savedCameraType, savedCameraCFrame = nil, nil
 end
 
 ----------------------------------------------------------------------
@@ -464,6 +569,8 @@ local function exit()
 		renderConnection:Disconnect()
 		renderConnection = nil
 	end
+	setRoofHidden(false)
+	releaseBuildCamera()
 end
 
 local function enter()
@@ -484,11 +591,16 @@ local function enter()
 	end
 	buildVisuals()
 	gui.Enabled = true
+	fitPanel()
 	context.Enabled = true
 	FolkStudUI.sound("Open")
 	refreshPanel()
 	task.spawn(fetch)
-	renderConnection = RunService.RenderStepped:Connect(updateGhost)
+	setRoofHidden(true)
+	renderConnection = RunService.RenderStepped:Connect(function()
+		holdBuildCamera()
+		updateGhost()
+	end)
 end
 
 function BuildController.Toggle()
@@ -528,21 +640,36 @@ local function build(playerGui: PlayerGui)
 		Enabled = false,
 	}, playerGui)
 
-	local sheet
-	panel, sheet = FolkStudUI.panel(gui, "Panel", 760, 170)
-	panel.AnchorPoint = Vector2.new(0.5, 1)
-	panel.Position = UDim2.new(0.5, 0, 1, -22)
-	local scale = create("UIScale", {}, panel)
-	local function fit()
+	local frame, sheet = FolkStudUI.panel(gui, "Panel", 760, 170)
+	frame.AnchorPoint = Vector2.new(0.5, 1)
+	frame.Position = UDim2.new(0.5, 0, 1, -22)
+	panelFrame = frame
+	local scale = create("UIScale", {}, frame)
+	-- Centred, but kept clear of the shop card in the bottom-left corner (on a phone it would overlap), shrinking
+	-- the panel if the space to the card's right is too narrow.
+	fitPanel = function()
 		local camera = workspace.CurrentCamera
-		if camera then
-			scale.Scale = math.clamp(math.min(camera.ViewportSize.X / 820, camera.ViewportSize.Y / 520), 0.5, 1)
+		if not camera then
+			return
 		end
+		local view = gui.AbsoluteSize
+		local s = math.clamp(math.min(camera.ViewportSize.X / 820, camera.ViewportSize.Y / 520), 0.5, 1)
+		local left = 0
+		local hud = Players.LocalPlayer.PlayerGui:FindFirstChild("MainHUD")
+		local card = hud and hud:FindFirstChild("ShopPanel")
+		if card and card:IsA("GuiObject") and card.Visible then
+			left = card.AbsolutePosition.X + card.AbsoluteSize.X + 8 - gui.AbsolutePosition.X
+		end
+		s = math.min(s, (view.X - left - 8) / 760)
+		scale.Scale = s
+		frame.Position = UDim2.new(0, math.max(view.X / 2, left + 760 * s / 2), 1, -22)
 	end
-	fit()
+	fitPanel()
 	if workspace.CurrentCamera then
-		workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
+		workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fitPanel)
 	end
+	-- A ScreenGui reports a placeholder size until it is enabled and laid out: fit again once the real one is in.
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitPanel)
 	panel = sheet -- everything else goes on the sheet
 
 	local title = label(sheet, { Size = UDim2.fromOffset(220, 34), Position = UDim2.fromOffset(16, 8), TextXAlignment = Enum.TextXAlignment.Left, Text = "BUILD MODE" }, 30, WHITE)
@@ -641,9 +768,15 @@ function BuildController.Start()
 	end)
 
 	-- Pointer: where the player aims, and clicks / taps in the world (GUI clicks are already handled).
-	UserInputService.InputChanged:Connect(function(input)
+	UserInputService.InputChanged:Connect(function(input, processed)
 		if input.UserInputType == Enum.UserInputType.MouseMovement then
 			useScreenCentre, touchPoint = false, nil
+		elseif input.UserInputType == Enum.UserInputType.Touch then
+			-- A dragged finger moves the box (touch positions leave out the top bar inset; the ray needs it).
+			if active and not processed then
+				useScreenCentre = false
+				touchPoint = Vector2.new(input.Position.X, input.Position.Y) + GuiService:GetGuiInset()
+			end
 		elseif input.UserInputType == Enum.UserInputType.Gamepad1 then
 			useScreenCentre = true
 		end

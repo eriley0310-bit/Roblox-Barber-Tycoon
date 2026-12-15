@@ -55,8 +55,10 @@ type Session = {
 	Price: number,
 	Stages: { StageView },
 	Tray: { ToolView },
-	SweepPeriod: number,
+	SweepPeriod: number, -- the current stage's timing
 	ZoneWidth: number,
+	BaseSweepPeriod: number, -- the session's timing, for a stage that sends none
+	BaseZoneWidth: number,
 	MinHitInterval: number,
 	Head: BasePart?,
 	StageIndex: number,
@@ -250,8 +252,8 @@ local function newZone(s: Session)
 	-- Each stage has its own timing (the tool's equipment level); fall back to the session's.
 	local stage = s.Stages[s.StageIndex]
 	if stage then
-		s.ZoneWidth = math.clamp(tonumber(stage.ZoneWidth) or s.ZoneWidth, 0.05, 0.6)
-		s.SweepPeriod = math.max(tonumber(stage.SweepPeriod) or s.SweepPeriod, 0.3)
+		s.ZoneWidth = math.clamp(tonumber(stage.ZoneWidth) or s.BaseZoneWidth, 0.05, 0.6)
+		s.SweepPeriod = math.max(tonumber(stage.SweepPeriod) or s.BaseSweepPeriod, 0.3)
 	end
 	local half = s.ZoneWidth / 2
 	s.ZoneCenter = Random.new():NextNumber(half + 0.05, 1 - half - 0.05)
@@ -340,7 +342,7 @@ local function render()
 		else "Pick the right tool for this step"
 	bar.Visible = s.ToolSelected
 	cutButton.Visible = s.ToolSelected
-	local done = if s.TotalHits > 0 then s.DoneHits / s.TotalHits else 0
+	local done = if s.TotalHits > 0 then math.min(s.DoneHits / s.TotalHits, 1) else 0
 	progressFill.Size = UDim2.fromScale(done, 1)
 	progressFill.Visible = done > 0
 	refreshTray(s)
@@ -568,6 +570,8 @@ local function onStarted(sessionId: any, payload: any)
 		Tray = payload.Tray,
 		SweepPeriod = math.max(tonumber(payload.SweepPeriod) or 1.4, 0.3),
 		ZoneWidth = math.clamp(tonumber(payload.ZoneWidth) or 0.2, 0.05, 0.6),
+		BaseSweepPeriod = math.max(tonumber(payload.SweepPeriod) or 1.4, 0.3),
+		BaseZoneWidth = math.clamp(tonumber(payload.ZoneWidth) or 0.2, 0.05, 0.6),
 		MinHitInterval = tonumber(payload.MinHitInterval) or 0.3,
 		Head = if typeof(payload.Head) == "Instance" and payload.Head:IsA("BasePart") then payload.Head else nil,
 		StageIndex = 1,
@@ -617,7 +621,9 @@ local function onUpdate(sessionId: any, update: any)
 		instructionLabel.Text = hint
 		return
 	end
-	if update.Kind == "Hit" then
+	-- The progress bar counts required stages only (optional ones can be skipped).
+	local hitStage = s.Stages[s.StageIndex]
+	if update.Kind == "Hit" and hitStage and not hitStage.Optional then
 		s.DoneHits += 1
 	end
 	local previousStage = s.StageIndex
