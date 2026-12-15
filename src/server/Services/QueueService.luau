@@ -88,6 +88,11 @@ function QueueService.Leave(owner: Player, customerId: string)
 	end
 end
 
+-- Re-reads the shop's waiting seats after build mode changed the furniture (only while the queue is empty).
+function QueueService.Refresh(owner: Player, shopModel: Model)
+	register(owner, shopModel)
+end
+
 function QueueService.Head(owner: Player): string?
 	local queue = queues[owner]
 	return if queue then queue.Order[1] else nil

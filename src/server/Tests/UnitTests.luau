@@ -7,6 +7,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
 local CustomerConfig = require(Shared.Config.CustomerConfig)
+local EquipmentConfig = require(Shared.Config.EquipmentConfig)
+local EquipmentMath = require(Shared.Utilities.EquipmentMath)
+local FurnitureConfig = require(Shared.Config.FurnitureConfig)
+local FurnitureMath = require(Shared.Utilities.FurnitureMath)
 local HaircutConfig = require(Shared.Config.HaircutConfig)
 local TutorialConfig = require(Shared.Config.TutorialConfig)
 local CustomerStates = require(Shared.Constants.CustomerStates)
@@ -35,6 +39,52 @@ local function expect(condition: boolean, message: string)
 end
 
 local tests: { { name: string, run: () -> () } } = {
+	{
+		name = "EquipmentConfig covers every tray tool; higher levels are easier and cost more",
+		run = function()
+			for _, toolId in HaircutConfig.TrayOrder do
+				local item = EquipmentConfig.Items[toolId]
+				expect(item ~= nil, "no equipment for " .. toolId)
+				expect(#item.Names == EquipmentConfig.MaxLevel and #item.Prices == EquipmentConfig.MaxLevel, toolId .. " level count")
+				expect(item.Prices[1] == 0, toolId .. " starter must be free")
+				for level = 2, EquipmentConfig.MaxLevel do
+					expect(item.Prices[level] > item.Prices[level - 1], toolId .. " prices must rise")
+				end
+			end
+			local levels = EquipmentConfig.Levels
+			expect(levels[1].ZoneScale == 1 and levels[1].SweepScale == 1, "level 1 is the unscaled base")
+			for level = 2, EquipmentConfig.MaxLevel do
+				expect(levels[level].ZoneScale > levels[level - 1].ZoneScale, "zone grows at level " .. level)
+				expect(levels[level].SweepScale > levels[level - 1].SweepScale, "sweep slows at level " .. level)
+				expect(levels[level].Quality > levels[level - 1].Quality and levels[level].Quality <= 1, "quality at level " .. level)
+			end
+			-- The widest zone must still fit the client's clamp (0.6) on the easiest difficulty.
+			local widest = EquipmentMath.Timing(HaircutConfig.Timing.ZoneWidth[1], 1, EquipmentConfig.MaxLevel)
+			expect(widest <= 0.6, "level " .. EquipmentConfig.MaxLevel .. " zone too wide: " .. widest)
+		end,
+	},
+	{
+		name = "EquipmentMath levels, next upgrade and timing",
+		run = function()
+			local owned = { "chair_basic", "clippers_basic" }
+			expect(EquipmentMath.LevelOf(owned, "Clippers") == 1, "starter is level 1")
+			local level, price = EquipmentMath.NextUpgrade(owned, "Clippers")
+			expect(level == 2 and price == EquipmentConfig.Items.Clippers.Prices[2], "next is level 2")
+			table.insert(owned, EquipmentMath.ItemId("Clippers", 2))
+			expect(EquipmentMath.ItemId("Clippers", 2) == "clippers_2", "item id")
+			expect(EquipmentMath.LevelOf(owned, "Clippers") == 2, "level 2 owned")
+			expect(EquipmentMath.LevelOf(owned, "Razor") == 1, "other tools unchanged")
+			table.insert(owned, "clippers_3")
+			expect(EquipmentMath.NextUpgrade(owned, "Clippers") == nil, "maxed has no next")
+			expect(EquipmentMath.NextUpgrade(owned, "Nope") == nil, "unknown tool")
+			expect(EquipmentMath.Levels(owned).Clippers == 3, "Levels map")
+			local zone1, sweep1 = EquipmentMath.Timing(0.2, 1.5, 1)
+			local zone3, sweep3 = EquipmentMath.Timing(0.2, 1.5, 3)
+			expect(zone1 == 0.2 and sweep1 == 1.5, "level 1 unscaled")
+			expect(zone3 > zone1 and sweep3 > sweep1, "level 3 easier")
+			expect(EquipmentMath.Quality(99) == EquipmentConfig.Levels[EquipmentConfig.MaxLevel].Quality, "level clamps")
+		end,
+	},
 	{
 		name = "Format.Money formats with commas and sign",
 		run = function()
@@ -313,6 +363,104 @@ local tests: { { name: string, run: () -> () } } = {
 				end
 			end
 			expect(PlotService.Layout.PlazaRadius > WorldConfig.Plaza.ShopRadius + WorldConfig.Plaza.ShopSize.Z, "plaza fits its shops")
+		end,
+	},
+	{
+		name = "Default furniture layout is valid and matches the old fixed positions",
+		run = function()
+			local layout = FurnitureMath.Sanitize({})
+			expect(#layout == #FurnitureConfig.DefaultLayout, "empty save gives the default layout")
+			for _, p in layout do
+				local others = {}
+				for _, o in layout do
+					if o.Id ~= p.Id then
+						table.insert(others, o)
+					end
+				end
+				expect(FurnitureMath.CanPlace(others, p), "default " .. p.Id .. " fits")
+			end
+			-- The starter station keeps its chair at shop-local (-10, -8), the chairs at x 17, z -4 / 0 / 4.
+			local x, z, yaw = FurnitureMath.Center(layout[1])
+			expect(x == -10 and z == -8 and yaw == 0, "station centre")
+			for i, wantZ in { -4, 0, 4 } do
+				local cx, cz = FurnitureMath.Center(layout[i + 1])
+				expect(cx == 17 and cz == wantZ, "waiting chair " .. i)
+			end
+			-- Fixtures keep their old spots: desk at (8, 8) with its customer spot (6, 4.5) inside the footprint,
+			-- the shelf against the left wall facing the room, the lamp by the chairs.
+			local byItem = {}
+			for _, p in layout do
+				byItem[p.Item] = p
+			end
+			local dx, dz = FurnitureMath.Center(byItem.ReceptionDesk)
+			expect(dx == 8 and dz + 1 == 8, "desk at (8, 8)")
+			expect(math.abs((dx - 2) - 6) < 1e-6 and math.abs((dz - 2.5) - 4.5) < 1e-6, "check-in spot at (6, 4.5)")
+			local sx, sz, syaw = FurnitureMath.Center(byItem.ProductShelf)
+			local back = CFrame.new(sx, 0, sz) * CFrame.Angles(0, syaw, 0) * CFrame.new(0, 0, 1)
+			expect(math.abs(back.Position.X - -19) < 1e-6 and sz == 3, "shelf back on the left wall")
+			expect(back.LookVector:Dot(Vector3.new(1, 0, 0)) > 0.999, "shelf faces into the room")
+			local lx, lz = FurnitureMath.Center(byItem.FloorLamp)
+			expect(lx == 18 and lz == -7, "lamp by the chairs")
+			-- A save from before the fixtures were furniture keeps its own items and gets the fixtures added.
+			local old = FurnitureMath.Sanitize({
+				{ Id = "F1", Item = "BarberStation", X = 2, Z = 0, R = 0 },
+				{ Id = "F2", Item = "WaitingChair", X = 17, Z = 4, R = 1 },
+				{ Id = "F5", Item = "WaitingChair", X = 12, Z = 4, R = 2 },
+			})
+			expect(#old == 6 and FurnitureMath.Find(old, "F5") ~= nil, "old save keeps its items")
+			expect(FurnitureMath.Count(old, "ReceptionDesk") == 1 and FurnitureMath.Count(old, "ProductShelf") == 1 and FurnitureMath.Count(old, "FloorLamp") == 1, "fixtures added")
+			for _, item in FurnitureConfig.Items do
+				expect(item.Min >= 1 and item.Max >= item.Min, item.Id .. " limits")
+				expect(if item.Buyable then item.Price > 0 else item.Min == 1 and item.Max == 1, item.Id .. " price or fixture")
+				expect(not item.Buyable or table.find(FurnitureConfig.Catalog, item.Id) ~= nil, item.Id .. " buyable items are in the catalog")
+				expect(FurnitureMath.Count(FurnitureConfig.DefaultLayout, item.Id) >= item.Min, item.Id .. " default meets the minimum")
+			end
+		end,
+	},
+	{
+		name = "Furniture placement rejects overlaps, blocked areas, bad cells and junk saves",
+		run = function()
+			local layout = FurnitureMath.Sanitize({})
+			local function try(item: string, x: any, z: any, r: any): (boolean, string?)
+				return FurnitureMath.CanPlace(layout, { Id = "T", Item = item, X = x, Z = z, R = r })
+			end
+			expect(not try("WaitingChair", 3, 1, 0), "overlapping the station")
+			expect(select(2, try("WaitingChair", 9, 12, 0)) == "FurnitureBlocked", "on the entrance")
+			expect(select(2, try("WaitingChair", 18, 0, 0)) == "FurnitureOutOfBounds", "past the right wall")
+			expect(select(2, try("WaitingChair", -1, 0, 0)) == "FurnitureOutOfBounds", "negative cell")
+			expect(select(2, try("WaitingChair", 1.5, 0, 0)) == "FurnitureOutOfBounds", "half cell")
+			expect(select(2, try("WaitingChair", 0 / 0, 0, 0)) == "FurnitureOutOfBounds", "NaN")
+			expect(select(2, try("WaitingChair", 4, 8, 5)) == "FurnitureOutOfBounds", "bad rotation")
+			expect(select(2, try("Sofa", 4, 8, 0)) == "UnknownFurniture", "unknown item")
+			expect(try("WaitingChair", 8, 6, 0), "free spot in the middle")
+			-- Turning swaps the footprint: a station on its side is 6 wide and 5 deep.
+			local w, d = FurnitureMath.Footprint("BarberStation", 1)
+			expect(w == 6 and d == 5, "rotated footprint")
+			-- Snap centres the footprint on the pointer and clamps to the grid.
+			local sx, sz = FurnitureMath.Snap("WaitingChair", 0, 17, -4)
+			expect(sx == 17 and sz == 4, "snap to the default chair cell")
+			local cx, cz = FurnitureMath.Snap("BarberStation", 0, 500, 500)
+			expect(cx == FurnitureConfig.Columns - 5 and cz == FurnitureConfig.Rows - 6, "snap clamps")
+			-- Junk saves: bad entries dropped, overlaps dropped, missing minimum -> default layout.
+			local cleaned = FurnitureMath.Sanitize({
+				{ Id = "F1", Item = "BarberStation", X = 2, Z = 0, R = 0 },
+				{ Id = "F2", Item = "WaitingChair", X = 17, Z = 4, R = 1 },
+				{ Id = "F3", Item = "WaitingChair", X = 17, Z = 4, R = 1 }, -- overlaps F2
+				{ Id = "F4", Item = "Sofa", X = 8, Z = 6, R = 0 },
+				"junk",
+			})
+			-- F1 and F2 survive, F3 / Sofa / junk are dropped, and the three fixtures come back at their defaults.
+			expect(#cleaned == 5, "kept only the valid entries plus the fixtures")
+			-- No station: the chair is kept and the default station comes back with the fixtures.
+			local noStation = FurnitureMath.Sanitize({ { Id = "F2", Item = "WaitingChair", X = 17, Z = 4, R = 1 } })
+			expect(#noStation == 5 and FurnitureMath.Count(noStation, "BarberStation") == 1, "no station -> station restored")
+			expect(FurnitureMath.NextId(layout) == "F5", "next id")
+			-- The default station covers cells 2..6 x 0..5: its middle is found, a free floor point is not.
+			local hitStation = FurnitureMath.At(layout, -19 + 4 * 2 + 1, -14 + 3 * 2)
+			expect(hitStation ~= nil and hitStation.Id == "F1", "point inside the station")
+			expect(FurnitureMath.At(layout, -19 + 8 * 2 + 1, -14 + 6 * 2 + 1) == nil, "free floor point")
+			expect(select(2, try("ReceptionDesk", 1, 1, 0)) ~= nil, "desk can't go on the station")
+			expect(FurnitureMath.SellPrice("WaitingChair") == math.floor(FurnitureConfig.Items.WaitingChair.Price * FurnitureConfig.SellFraction), "sell price")
 		end,
 	},
 }

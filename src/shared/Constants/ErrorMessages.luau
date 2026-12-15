@@ -12,6 +12,16 @@ local messages: { [string]: string } = {
 	AlreadyCutting = "Finish your current haircut first.",
 	TooFar = "Move closer to the station.",
 	SessionInvalid = "That haircut is no longer active.",
+	UnknownEquipment = "That equipment isn't sold here.",
+	EquipmentMaxed = "That tool is already at the top level.",
+	UnknownFurniture = "That furniture isn't sold here.",
+	FurnitureShopBusy = "Close your shop and let your customers leave before rearranging.",
+	FurnitureBlocked = "Something is already there.",
+	FurnitureOutOfBounds = "That doesn't fit inside your shop.",
+	FurnitureLimit = "You already have the most of those your shop can hold.",
+	FurnitureLastOne = "Your shop needs at least one of those.",
+	DuplicatePayment = "That purchase already went through.",
+	InvalidRequest = "That request isn't valid.",
 	Unknown = "Something went wrong. Please try again.",
 }
 

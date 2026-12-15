@@ -608,7 +608,9 @@ function CustomerService.SpawnFor(owner: Player, options: SpawnOptions?): Custom
 	if not data or not markers then
 		return nil
 	end
-	if countFor(owner) >= CustomerConfig.Limits.MaxCustomersPerShop or totalCount() >= CustomerConfig.Limits.MaxCustomersPerServer then
+	local limits = CustomerConfig.Limits
+	local shopLimit = math.min(#StationService.GetStations(owner) + QueueService.Capacity(owner) + limits.ExtraCustomersPerShop, limits.MaxCustomersPerShop)
+	if countFor(owner) >= shopLimit or totalCount() >= limits.MaxCustomersPerServer then
 		return nil
 	end
 

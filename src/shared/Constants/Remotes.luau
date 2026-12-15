@@ -16,5 +16,9 @@ return table.freeze({
 		GetState = "GetState", -- client -> server: request HUD snapshot
 		ToggleShop = "ToggleShop", -- client -> server: open/close the caller's own shop
 		GetTutorial = "GetTutorial", -- client -> server: current tutorial step (or nil)
+		GetEquipment = "GetEquipment", -- client -> server: level of every tool
+		BuyEquipment = "BuyEquipment", -- client -> server: (toolId) buy that tool's next level
+		GetFurniture = "GetFurniture", -- client -> server: the caller's furniture layout
+		EditFurniture = "EditFurniture", -- client -> server: (action, args) Buy / Move / Sell one item
 	}),
 })

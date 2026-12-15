@@ -114,6 +114,26 @@ local function unregister(owner: Player)
 	end
 end
 
+-- Re-reads the shop's stations after build mode changed the furniture. Only called while no customer holds a
+-- station (FurnitureService requires an empty, closed shop), so nothing is reserved or claimed.
+function StationService.Refresh(owner: Player, shopModel: Model)
+	for _, station in byOwner[owner] or {} do
+		station.Prompt:Destroy()
+	end
+	unregister(owner)
+	register(owner, shopModel)
+end
+
+-- True when a customer holds or a barber works at any of the owner's stations.
+function StationService.AnyInUse(owner: Player): boolean
+	for _, station in byOwner[owner] or {} do
+		if station.CustomerId ~= nil or station.BarberId ~= nil then
+			return true
+		end
+	end
+	return false
+end
+
 -- Removes one station from service (build mode, Phase 3). Its customer is re-queued or sent home.
 function StationService.RemoveStation(owner: Player, stationId: string)
 	local list = byOwner[owner]

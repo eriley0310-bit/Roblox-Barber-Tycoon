@@ -16,12 +16,7 @@ return table.freeze({
 		FloorThickness = 0.2,
 	}),
 
-	-- Phase 1 ships one station; Phase 3 (expansions) appends more entries.
-	Stations = table.freeze({
-		table.freeze({ Id = "Station1", X = -10 }),
-	}),
-	WaitingSeatX = 17,
-	WaitingSeatZ = table.freeze({ -4, 0, 4 }),
+	-- Barber stations and waiting chairs are furniture now: see FurnitureConfig (grid, catalog, default layout).
 
 	-- Navigation anchors for NPCs, in shop-local studs (Y is ignored; markers sit on the floor).
 	-- SidewalkPoints are on the public sidewalk in front of the plot, where customers appear and leave.

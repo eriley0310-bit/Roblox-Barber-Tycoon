@@ -93,7 +93,10 @@ return table.freeze({
 	}),
 
 	Limits = table.freeze({
-		MaxCustomersPerShop = 6, -- includes customers walking in/out
+		-- A shop holds one customer per barber station and waiting chair, plus this many walking in or out
+		-- (starter shop: 1 + 3 + 2 = 6), never more than MaxCustomersPerShop.
+		ExtraCustomersPerShop = 2,
+		MaxCustomersPerShop = 14, -- 4 stations + 8 chairs + 2
 		MaxCustomersPerServer = 30,
 		RigPoolSize = 12,
 	}),

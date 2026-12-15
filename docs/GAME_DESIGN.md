@@ -15,9 +15,9 @@ employee -> pay/tip -> review -> player earns money, XP, reputation -> reinvest 
 | Phase | Content | State |
 | --- | --- | --- |
 | 0 | Planning and architecture | Done (these docs) |
-| 1 | Data, economy, plots, shop generation, ownership, HUD, open/close | Implemented, untested in Studio |
-| 2 | Customer FSM, queue, stations, haircut minigame, payments | Next |
-| 3 | Equipment catalog, build mode, persistent layout | Planned |
+| 1 | Data, economy, plots, shop generation, ownership, HUD, open/close | Done, verified in Studio (M0) |
+| 2 | Customer FSM, queue, stations, haircut minigame, payments | Done, verified in Studio (M1) |
+| 3 | Equipment catalog, build mode, persistent layout | Done, verified in Studio (M2); touch and gamepad not yet checked |
 | 4 | Employees | Planned |
 | 5 | Advertising | Planned |
 | 6 | Reputation, reviews, pricing, cleanliness, retail, dashboards | Planned |

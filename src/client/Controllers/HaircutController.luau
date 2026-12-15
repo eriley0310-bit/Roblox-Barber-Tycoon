@@ -14,12 +14,18 @@ local BusinessMath = require(Shared.Utilities.BusinessMath)
 local Format = require(Shared.Utilities.Format)
 local HaircutConfig = require(Shared.Config.HaircutConfig)
 local Network = require(Shared.Network.Network)
-local Theme = require(Shared.Constants.Theme)
 local InputActions = require(script.Parent.Parent.Input.InputActions)
+local FolkStudUI = require(script.Parent.Parent.UI.FolkStudUI) :: any
 
 local HaircutController = {}
 
-local colors = Theme.Colors
+-- Folk Stud text colours: white text with a black outline on the white sheet, burning accents.
+local WHITE = Color3.new(1, 1, 1)
+local BLACK = Color3.new(0, 0, 0)
+local GOLD = Color3.fromHex("FFE600")
+local ORANGE = Color3.fromHex("FF8A00")
+local LIME = Color3.fromHex("8CFF00")
+local RED = Color3.fromHex("FF1F2A")
 
 local SECTION_NAMES: { [string]: string } = {
 	Top = "Top",
@@ -31,7 +37,15 @@ local SECTION_NAMES: { [string]: string } = {
 
 local TOOL_KEYS = { Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three, Enum.KeyCode.Four, Enum.KeyCode.Five, Enum.KeyCode.Six, Enum.KeyCode.Seven }
 
-type StageView = { Hint: string, Tool: string?, ToolName: string?, Sections: { string }, Optional: boolean }
+type StageView = {
+	Hint: string,
+	Tool: string?,
+	ToolName: string?,
+	Sections: { string },
+	Optional: boolean,
+	ZoneWidth: number?, -- this stage's timing (scaled by the tool's equipment level)
+	SweepPeriod: number?,
+}
 type ToolView = { Id: string, Name: string }
 
 type Session = {
@@ -41,8 +55,10 @@ type Session = {
 	Price: number,
 	Stages: { StageView },
 	Tray: { ToolView },
-	SweepPeriod: number,
+	SweepPeriod: number, -- the current stage's timing
 	ZoneWidth: number,
+	BaseSweepPeriod: number, -- the session's timing, for a stage that sends none
+	BaseZoneWidth: number,
 	MinHitInterval: number,
 	Head: BasePart?,
 	StageIndex: number,
@@ -68,15 +84,16 @@ local stageLabel: TextLabel
 local sectionsLabel: TextLabel
 local instructionLabel: TextLabel
 local feedbackLabel: TextLabel
+local feedbackStroke: UIStroke
 local trayFrame: Frame
-local toolButtons: { TextButton } = {}
+local toolButtons: { any } = {} -- kit buttons (untyped)
 local bar: Frame
 local zone: Frame
 local marker: Frame
 local progressFill: Frame
-local cutButton: TextButton
-local skipButton: TextButton
-local cancelButton: TextButton
+local cutButton: any -- kit buttons
+local skipButton: any
+local cancelButton: any
 local resultPanel: Frame
 local resultTitle: TextLabel
 local resultBody: TextLabel
@@ -99,12 +116,16 @@ local function create(className: string, props: { [string]: any }, parent: Insta
 	return instance
 end
 
-local function label(parent: Instance, props: { [string]: any }, size: number, bold: boolean, color: Color3): TextLabel
+-- A text label in the kit's look: Heavy font and the black bevel outline.
+local function label(parent: Instance, props: { [string]: any }, size: number, color: Color3): TextLabel
 	local l = create("TextLabel", props, parent)
 	l.BackgroundTransparency = 1
-	l.Font = if bold then Theme.Fonts.Bold else Theme.Fonts.Regular
 	l.TextSize = size
 	l.TextColor3 = color
+	if props.ZIndex == nil then
+		l.ZIndex = 5
+	end
+	FolkStudUI.styleText(l)
 	return l
 end
 
@@ -112,27 +133,10 @@ local function corner(parent: Instance, radius: number)
 	create("UICorner", { CornerRadius = UDim.new(0, radius) }, parent)
 end
 
-local function button(parent: Instance, props: { [string]: any }, text: string, color: Color3): TextButton
-	local b = create("TextButton", props, parent)
-	b.Text = text
-	b.Font = Theme.Fonts.Bold
-	b.TextSize = 18
-	b.TextColor3 = colors.Text
-	b.BackgroundColor3 = color
-	b.AutoButtonColor = true
-	b.Selectable = true
-	corner(b, 10)
-	return b
-end
-
 -- Shrinks text to fit its box (never above `max`) instead of overflowing.
 local function fit(l: TextLabel | TextButton, max: number)
 	l.TextScaled = true
 	create("UITextSizeConstraint", { MaxTextSize = max, MinTextSize = 8 }, l)
-end
-
-local function gradient(parent: Instance, top: Color3, bottom: Color3)
-	create("UIGradient", { Color = ColorSequence.new(top, bottom), Rotation = 90 }, parent)
 end
 
 local function build()
@@ -146,95 +150,73 @@ local function build()
 		Enabled = true,
 	}, playerGui)
 
-	panel = create("Frame", {
-		Name = "Panel",
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -16),
-		Size = UDim2.fromOffset(600, 336),
-		BackgroundColor3 = Color3.new(1, 1, 1),
-		BackgroundTransparency = 0.04,
-		Visible = false,
-	}, gui)
-	corner(panel, 14)
-	gradient(panel, colors.Panel, colors.Background)
-	create("UIStroke", { Color = colors.Gold, Transparency = 0.2, Thickness = 2 }, panel)
+	-- The kit's white studded sheet, anchored to the bottom of the screen.
+	local sheet
+	panel, sheet = FolkStudUI.panel(gui, "Panel", 680, 360)
+	panel.AnchorPoint = Vector2.new(0.5, 1)
+	panel.Position = UDim2.new(0.5, 0, 1, -22)
+	panel.Visible = false
 	scale = create("UIScale", {}, panel)
 
-	-- Header band
-	local header = create("Frame", { Size = UDim2.new(1, 0, 0, 44), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0 }, panel)
-	corner(header, 14)
-	gradient(header, Color3.fromRGB(70, 56, 30), Color3.fromRGB(44, 38, 28))
-	titleLabel = label(header, { Size = UDim2.new(1, -24, 0, 28), Position = UDim2.fromOffset(12, 8), TextXAlignment = Enum.TextXAlignment.Left }, 20, true, colors.Gold)
-	fit(titleLabel, 20)
+	titleLabel = label(sheet, { Size = UDim2.new(1, -32, 0, 30), Position = UDim2.fromOffset(16, 10), TextXAlignment = Enum.TextXAlignment.Left }, 26, WHITE)
+	fit(titleLabel, 26)
+	create("UIGradient", { Rotation = 90, Color = ColorSequence.new(GOLD, ORANGE) }, titleLabel)
 
-	stageLabel = label(panel, { Size = UDim2.new(1, -24, 0, 20), Position = UDim2.fromOffset(12, 50), TextXAlignment = Enum.TextXAlignment.Left, RichText = true }, 16, true, colors.Text)
-	fit(stageLabel, 16)
-	sectionsLabel = label(panel, { Size = UDim2.new(1, -24, 0, 18), Position = UDim2.fromOffset(12, 72), TextXAlignment = Enum.TextXAlignment.Left, RichText = true }, 14, false, colors.TextMuted)
-	fit(sectionsLabel, 14)
+	stageLabel = label(sheet, { Size = UDim2.new(1, -32, 0, 24), Position = UDim2.fromOffset(16, 44), TextXAlignment = Enum.TextXAlignment.Left, RichText = true }, 20, WHITE)
+	fit(stageLabel, 20)
+	sectionsLabel = label(sheet, { Size = UDim2.new(1, -32, 0, 20), Position = UDim2.fromOffset(16, 70), TextXAlignment = Enum.TextXAlignment.Left, RichText = true }, 17, WHITE)
+	fit(sectionsLabel, 17)
 
-	-- Overall progress
-	local progress = create("Frame", { Size = UDim2.new(1, -24, 0, 8), Position = UDim2.fromOffset(12, 94), BackgroundColor3 = colors.PanelLight, BorderSizePixel = 0 }, panel)
-	corner(progress, 4)
-	progressFill = create("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0 }, progress)
-	corner(progressFill, 4)
-	create("UIGradient", { Color = ColorSequence.new(colors.Success, colors.Gold) }, progressFill)
+	-- Overall progress: the kit's white track with a lime fill.
+	local _progress
+	_progress, progressFill = FolkStudUI.track(sheet, "Progress", 16, 98, 608, 14)
 
-	-- Tool tray (STEP badges sit above the buttons)
-	trayFrame = create("Frame", { Size = UDim2.new(1, -24, 0, 78), Position = UDim2.fromOffset(12, 122), BackgroundTransparency = 1 }, panel)
+	-- Tool tray (STEP badges sit above the tiles)
+	trayFrame = create("Frame", { Size = UDim2.new(1, -32, 0, 80), Position = UDim2.fromOffset(16, 136), BackgroundTransparency = 1, ZIndex = 3 }, sheet)
 	create("UIListLayout", {
 		FillDirection = Enum.FillDirection.Horizontal,
 		HorizontalAlignment = Enum.HorizontalAlignment.Center,
-		Padding = UDim.new(0, 8),
+		Padding = UDim.new(0, 18), -- room for the needed-tool halo
 		SortOrder = Enum.SortOrder.LayoutOrder,
 	}, trayFrame)
 
-	instructionLabel = label(panel, { Size = UDim2.new(1, -24, 0, 20), Position = UDim2.fromOffset(12, 208), TextXAlignment = Enum.TextXAlignment.Center }, 15, true, colors.Text)
-	fit(instructionLabel, 15)
+	instructionLabel = label(sheet, { Size = UDim2.new(1, -32, 0, 24), Position = UDim2.fromOffset(16, 222), TextXAlignment = Enum.TextXAlignment.Center }, 20, WHITE)
+	fit(instructionLabel, 20)
 
-	-- Timing bar: the green zone scores, the gold strip in its middle is Perfect.
-	bar = create("Frame", { Name = "TimingBar", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 234), Size = UDim2.fromOffset(520, 28), BackgroundColor3 = colors.PanelLight, BorderSizePixel = 0 }, panel)
-	corner(bar, 8)
-	create("UIStroke", { Color = colors.Background, Thickness = 2 }, bar)
-	zone = create("Frame", { Name = "Zone", AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromScale(0.2, 1), Position = UDim2.fromScale(0.5, 0), BackgroundColor3 = colors.Success, BackgroundTransparency = 0.15, BorderSizePixel = 0 }, bar)
-	corner(zone, 6)
-	local perfect = create("Frame", { Name = "Perfect", AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromScale(HaircutConfig.Timing.PerfectFraction, 1), Position = UDim2.fromScale(0.5, 0), BackgroundColor3 = colors.Gold, BorderSizePixel = 0 }, zone)
-	corner(perfect, 4)
-	marker = create("Frame", { Name = "Marker", AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.new(0, 6, 1, 12), Position = UDim2.fromScale(0, 0.5), BackgroundColor3 = colors.Text, BorderSizePixel = 0, ZIndex = 3 }, bar)
-	corner(marker, 3)
-	create("UIStroke", { Color = colors.Background, Thickness = 1.5 }, marker)
+	-- Timing bar: white track, the lime zone scores, the gold strip in its middle is Perfect.
+	bar = create("Frame", { Name = "TimingBar", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 254), Size = UDim2.fromOffset(600, 34), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 3 }, sheet)
+	corner(bar, 17)
+	create("UIStroke", { Color = BLACK, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, bar)
+	zone = create("Frame", { Name = "Zone", AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromScale(0.2, 1), Position = UDim2.fromScale(0.5, 0), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 3 }, bar)
+	corner(zone, 10)
+	create("UIGradient", { Rotation = 90, Color = ColorSequence.new(FolkStudUI.COLOR.lime[1], FolkStudUI.COLOR.lime[2]) }, zone)
+	create("UIStroke", { Color = BLACK, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, zone)
+	local perfect = create("Frame", { Name = "Perfect", AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromScale(HaircutConfig.Timing.PerfectFraction, 1), Position = UDim2.fromScale(0.5, 0), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 3 }, zone)
+	corner(perfect, 6)
+	create("UIGradient", { Rotation = 90, Color = ColorSequence.new(GOLD, ORANGE) }, perfect)
+	marker = create("Frame", { Name = "Marker", AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.new(0, 10, 1, 18), Position = UDim2.fromScale(0, 0.5), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 4 }, bar)
+	corner(marker, 5)
+	create("UIStroke", { Color = BLACK, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, marker)
 
-	feedbackLabel = label(panel, { AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromOffset(240, 26), Position = UDim2.new(0.5, 0, 0, 204), TextTransparency = 1, ZIndex = 4 }, 22, true, colors.Success)
+	feedbackLabel = label(sheet, { AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromOffset(260, 34), Position = UDim2.new(0.5, 0, 0, 214), TextTransparency = 1, ZIndex = 8 }, 30, LIME)
+	feedbackStroke = feedbackLabel:FindFirstChildOfClass("UIStroke") :: UIStroke
+	feedbackStroke.Transparency = 1
 
-	-- Action row
-	cutButton = button(panel, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 272), Size = UDim2.fromOffset(220, Theme.MinTouchTarget + 6) }, "✂️  CUT  [Space / A]", colors.Success)
-	skipButton = button(panel, { Position = UDim2.new(1, -172, 0, 276), Size = UDim2.fromOffset(160, Theme.MinTouchTarget) }, "⏭  Skip finish  [F]", colors.Info)
-	cancelButton = button(panel, { Position = UDim2.fromOffset(12, 276), Size = UDim2.fromOffset(130, Theme.MinTouchTarget) }, "✋  Stop  [Q]", colors.Danger)
-	for _, b in { cutButton, skipButton, cancelButton } do
-		create("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6) }, b)
-		gradient(b, Color3.new(1, 1, 1), Color3.fromRGB(190, 190, 190)) -- light-to-dark shade over the button colour
-		create("UIStroke", { Color = colors.Background, Thickness = 1.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b)
-	end
-	fit(cutButton, 18)
-	fit(skipButton, 15)
-	fit(cancelButton, 15)
+	-- Action row: the kit's chunky studded buttons.
+	cutButton = FolkStudUI.pressButton(sheet, "Cut", "CUT  [Space]", 220, 302, 240, 48, FolkStudUI.COLOR.lime, 24)
+	skipButton = FolkStudUI.pressButton(sheet, "Skip", "SKIP  [F]", 510, 306, 154, 42, FolkStudUI.COLOR.blue, 20)
+	cancelButton = FolkStudUI.pressButton(sheet, "Stop", "STOP  [Q]", 16, 306, 154, 42, FolkStudUI.COLOR.red, 20)
 
-	-- Result card
-	resultPanel = create("Frame", {
-		Name = "Result",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.42),
-		Size = UDim2.fromOffset(380, 150),
-		BackgroundColor3 = Color3.new(1, 1, 1),
-		BackgroundTransparency = 0.04,
-		Visible = false,
-	}, gui)
-	corner(resultPanel, 14)
-	gradient(resultPanel, colors.Panel, colors.Background)
-	create("UIStroke", { Color = colors.Gold, Transparency = 0.2, Thickness = 2 }, resultPanel)
+	-- Result card on its own sheet.
+	local resultSheet
+	resultPanel, resultSheet = FolkStudUI.panel(gui, "Result", 420, 176)
+	resultPanel.AnchorPoint = Vector2.new(0.5, 0.5)
+	resultPanel.Position = UDim2.fromScale(0.5, 0.42)
+	resultPanel.Visible = false
 	create("UIScale", {}, resultPanel)
-	resultTitle = label(resultPanel, { Size = UDim2.new(1, -24, 0, 34), Position = UDim2.fromOffset(12, 12) }, 26, true, colors.Gold)
-	resultBody = label(resultPanel, { Size = UDim2.new(1, -24, 1, -56), Position = UDim2.fromOffset(12, 48), TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top }, 16, false, colors.Text)
-	fit(resultBody, 16)
+	resultTitle = label(resultSheet, { Size = UDim2.new(1, -32, 0, 46), Position = UDim2.fromOffset(16, 10) }, 40, GOLD)
+	resultBody = label(resultSheet, { Size = UDim2.new(1, -32, 1, -72), Position = UDim2.fromOffset(16, 60), TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top }, 22, WHITE)
+	fit(resultBody, 22)
 end
 
 local function updateScale()
@@ -259,14 +241,20 @@ local function flash(text: string, color: Color3)
 	feedbackLabel.Text = text
 	feedbackLabel.TextColor3 = color
 	feedbackLabel.TextTransparency = 0
-	feedbackLabel.Position = UDim2.new(0.5, 0, 0, 194)
-	TweenService:Create(feedbackLabel, TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		TextTransparency = 1,
-		Position = UDim2.new(0.5, 0, 0, 180),
-	}):Play()
+	feedbackStroke.Transparency = 0
+	feedbackLabel.Position = UDim2.new(0.5, 0, 0, 204)
+	local info = TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	TweenService:Create(feedbackLabel, info, { TextTransparency = 1, Position = UDim2.new(0.5, 0, 0, 188) }):Play()
+	TweenService:Create(feedbackStroke, info, { Transparency = 1 }):Play()
 end
 
 local function newZone(s: Session)
+	-- Each stage has its own timing (the tool's equipment level); fall back to the session's.
+	local stage = s.Stages[s.StageIndex]
+	if stage then
+		s.ZoneWidth = math.clamp(tonumber(stage.ZoneWidth) or s.BaseZoneWidth, 0.05, 0.6)
+		s.SweepPeriod = math.max(tonumber(stage.SweepPeriod) or s.BaseSweepPeriod, 0.3)
+	end
 	local half = s.ZoneWidth / 2
 	s.ZoneCenter = Random.new():NextNumber(half + 0.05, 1 - half - 0.05)
 	s.SweepStart = os.clock()
@@ -306,15 +294,12 @@ local function refreshTray(s: Session)
 	local requiredIndex = requiredTool(s)
 	local picking = not s.ToolSelected
 	for index, b in toolButtons do
-		local accent = HaircutConfig.ToolsById[s.Tray[index].Id]
-		local highlighted = index == highlightIndex
-		b.BackgroundColor3 = if highlighted and accent then accent.Color:Lerp(colors.Background, 0.25) else colors.PanelLight
-		local stroke = b:FindFirstChild("Required")
-		if stroke and stroke:IsA("UIStroke") then
-			stroke.Enabled = index == requiredIndex and picking
-		end
+		-- Pulsing yellow halo around the tool the step needs, a white ring on the gamepad highlight, dimmed while cutting.
+		local required = index == requiredIndex and picking
+		b.Parent.Need.Visible = required
+		b.Face.Highlight.Enabled = index == highlightIndex and picking
+		b.Dim.Visible = not picking
 		b.Active = picking
-		b.AutoButtonColor = picking
 	end
 	trayFrame.Visible = true
 end
@@ -329,7 +314,7 @@ local function render()
 	if stage then
 		local _, needName = requiredTool(s)
 		stageLabel.Text = string.format(
-			'Step %d of %d: <font color="#D4AF5A">Use the %s</font>  ·  %s%s',
+			'Step %d of %d: <font color="#FFE600">Use the %s</font>  ·  %s%s',
 			s.StageIndex,
 			#s.Stages,
 			needName or "?",
@@ -340,9 +325,9 @@ local function render()
 		for index, section in stage.Sections do
 			local name = SECTION_NAMES[section] or section
 			if index < s.SectionIndex then
-				table.insert(parts, '<font color="#56B06E">' .. name .. " ✓</font>")
+				table.insert(parts, '<font color="#8CFF00">' .. name .. " ✓</font>")
 			elseif index == s.SectionIndex then
-				table.insert(parts, '<font color="#D4AF5A"><b>' .. name .. "</b></font>")
+				table.insert(parts, '<font color="#FFE600"><b>' .. name .. "</b></font>")
 			else
 				table.insert(parts, name)
 			end
@@ -357,35 +342,40 @@ local function render()
 		else "Pick the right tool for this step"
 	bar.Visible = s.ToolSelected
 	cutButton.Visible = s.ToolSelected
-	progressFill.Size = UDim2.fromScale(if s.TotalHits > 0 then s.DoneHits / s.TotalHits else 0, 1)
+	local done = if s.TotalHits > 0 then math.min(s.DoneHits / s.TotalHits, 1) else 0
+	progressFill.Size = UDim2.fromScale(done, 1)
+	progressFill.Visible = done > 0
 	refreshTray(s)
 end
 
 local function buildTray(s: Session)
 	for _, b in toolButtons do
-		b:Destroy()
+		b.Parent:Destroy()
 	end
 	table.clear(toolButtons)
 	for index, tool in s.Tray do
 		local info = HaircutConfig.ToolsById[tool.Id]
-		local accent = if info then info.Color else colors.Gold
-		local b = button(trayFrame, { Size = UDim2.fromOffset(74, 78), LayoutOrder = index }, "", colors.PanelLight)
-		-- Accent strip along the bottom in the tool's colour.
-		local strip = create("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 5), BackgroundColor3 = accent, BorderSizePixel = 0 }, b)
-		corner(strip, 3)
-		-- Icon on a soft circle of the tool's colour.
-		local disc = create("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 6), Size = UDim2.fromOffset(38, 38), BackgroundColor3 = accent, BackgroundTransparency = 0.55, BorderSizePixel = 0 }, b)
-		corner(disc, 19)
-		local icon = label(disc, { Size = UDim2.fromScale(1, 1), Text = if info then info.Icon else "?" }, 22, false, colors.Text)
-		fit(icon, 24)
-		-- Name always fits: shrinks rather than overflowing the button.
-		local name = label(b, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 48), Size = UDim2.new(1, -8, 0, 16), Text = tool.Name }, 13, true, colors.Text)
-		fit(name, 13)
-		-- Keyboard shortcut badge.
-		local key = label(b, { Position = UDim2.fromOffset(4, 3), Size = UDim2.fromOffset(16, 16), Text = tostring(index), BackgroundTransparency = 0.2, BackgroundColor3 = colors.Background }, 11, true, colors.Gold)
-		corner(key, 4)
-		-- Gold outline on the tool the current step needs (toggled in refreshTray).
-		create("UIStroke", { Name = "Required", Color = colors.Gold, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Enabled = false }, b)
+		local pal = FolkStudUI.COLOR[info and info.Palette or "blue"] or FolkStudUI.COLOR.blue
+		local b = FolkStudUI.layoutButton(trayFrame, "Tool" .. index, "", 74, 74, pal, 14)
+		b.Parent.LayoutOrder = index
+		local z = b.ZIndex
+		-- Halo for the tool the step needs: a yellow band outside the tile's own black outline, edged in black, so it
+		-- stands out against every tile colour and the white sheet. It pulses gently.
+		local need = create("Frame", { Name = "Need", AnchorPoint = Vector2.new(0.5, 0.5), Position = b.Position, Size = UDim2.fromOffset(74 + 20, 74 + 20), BackgroundColor3 = GOLD, BorderSizePixel = 0, ZIndex = z - 1, Visible = false }, b.Parent)
+		corner(need, 20)
+		create("UIStroke", { Color = BLACK, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, need)
+		local pulse = create("UIScale", {}, need)
+		TweenService:Create(pulse, TweenInfo.new(0.55, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Scale = 1.06 }):Play()
+		-- Icon kept small enough to clear the key number and the name.
+		FolkStudUI.glyph(b, "Icon", if info then info.Icon else "?", 37, 24, 22, z + 1)
+		-- Name always fits: shrinks rather than overflowing the tile.
+		local name = label(b, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 46), Size = UDim2.new(1, -8, 0, 18), Text = tool.Name, ZIndex = z + 2 }, 15, WHITE)
+		fit(name, 15)
+		-- Keyboard shortcut.
+		label(b, { Position = UDim2.fromOffset(4, 2), Size = UDim2.fromOffset(18, 18), Text = tostring(index), ZIndex = z + 2 }, 15, GOLD)
+		create("UIStroke", { Name = "Highlight", Color = WHITE, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Enabled = false }, b.Face)
+		local dim = create("Frame", { Name = "Dim", Size = UDim2.fromScale(1, 1), BackgroundColor3 = BLACK, BackgroundTransparency = 0.5, BorderSizePixel = 0, ZIndex = z + 3, Visible = false }, b)
+		corner(dim, 14)
 		-- Which steps use this tool, e.g. "STEP 1 · 3".
 		local steps = {}
 		for stageIndex, stage in s.Stages do
@@ -394,13 +384,13 @@ local function buildTray(s: Session)
 			end
 		end
 		if #steps > 0 then
-			local badge = label(b, {
-				Size = UDim2.new(1, 0, 0, 14),
-				Position = UDim2.fromOffset(0, -16),
+			local badge = label(b.Parent, {
+				Size = UDim2.new(1, 0, 0, 16),
+				Position = UDim2.fromOffset(0, -19),
 				TextXAlignment = Enum.TextXAlignment.Center,
 				Text = "STEP " .. table.concat(steps, " · "),
-			}, 11, true, colors.Gold)
-			fit(badge, 11)
+			}, 14, GOLD)
+			fit(badge, 14)
 		end
 		b.Activated:Connect(function()
 			highlightIndex = index
@@ -501,13 +491,13 @@ function HaircutController.Cut()
 	local distance = math.abs(markerPosition(s) - s.ZoneCenter)
 	local accuracy = BusinessMath.HitAccuracy(distance, s.ZoneWidth)
 	if accuracy >= 1 then
-		flash("PERFECT!", colors.Gold)
+		flash("PERFECT!", GOLD)
 	elseif accuracy >= 0.7 then
-		flash("Great", colors.Success)
+		flash("Great", LIME)
 	elseif accuracy >= 0.35 then
-		flash("Good", colors.Text)
+		flash("Good", WHITE)
 	else
-		flash("Sloppy...", colors.Danger)
+		flash("Sloppy...", RED)
 	end
 	s.LastHitAt = now
 	s.AwaitingSince = now
@@ -580,6 +570,8 @@ local function onStarted(sessionId: any, payload: any)
 		Tray = payload.Tray,
 		SweepPeriod = math.max(tonumber(payload.SweepPeriod) or 1.4, 0.3),
 		ZoneWidth = math.clamp(tonumber(payload.ZoneWidth) or 0.2, 0.05, 0.6),
+		BaseSweepPeriod = math.max(tonumber(payload.SweepPeriod) or 1.4, 0.3),
+		BaseZoneWidth = math.clamp(tonumber(payload.ZoneWidth) or 0.2, 0.05, 0.6),
 		MinHitInterval = tonumber(payload.MinHitInterval) or 0.3,
 		Head = if typeof(payload.Head) == "Instance" and payload.Head:IsA("BasePart") then payload.Head else nil,
 		StageIndex = 1,
@@ -593,7 +585,7 @@ local function onStarted(sessionId: any, payload: any)
 		DoneHits = 0,
 	}
 	session = s
-	highlightIndex = 1
+	highlightIndex = requiredTool(s) or 1
 	buildTray(s)
 	newZone(s)
 	panel.Visible = true
@@ -625,11 +617,13 @@ local function onUpdate(sessionId: any, update: any)
 	s.AwaitingSince = nil
 	if update.Kind == "WrongTool" then
 		local hint = if type(update.Expected) == "string" then "Not that one. Use the " .. toolName(s, update.Expected) .. "." else "Not the right tool for this step."
-		flash("Wrong tool", colors.Danger)
+		flash("Wrong tool", RED)
 		instructionLabel.Text = hint
 		return
 	end
-	if update.Kind == "Hit" then
+	-- The progress bar counts required stages only (optional ones can be skipped).
+	local hitStage = s.Stages[s.StageIndex]
+	if update.Kind == "Hit" and hitStage and not hitStage.Optional then
 		s.DoneHits += 1
 	end
 	local previousStage = s.StageIndex
@@ -638,6 +632,10 @@ local function onUpdate(sessionId: any, update: any)
 	s.ToolSelected = update.ToolSelected == true
 	if update.Kind == "Hit" or s.StageIndex ~= previousStage then
 		newZone(s)
+	end
+	if s.StageIndex ~= previousStage then
+		-- The gamepad selection starts on the tool the new step needs.
+		highlightIndex = requiredTool(s) or highlightIndex
 	end
 	render()
 end

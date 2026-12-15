@@ -8,6 +8,7 @@ export type Tool = {
 	Name: string,
 	Icon: string, -- emoji shown on the tool button (no image assets)
 	Color: Color3, -- accent colour of the tool button
+	Palette: string, -- Folk Stud UI palette name (FolkStudUI.COLOR) for the tool's tiles and store row
 	CutLength: number?, -- hair length a hit leaves behind (0..1); nil = styling tool (no length change)
 	Effect: string?, -- "Style" | "Volume" | "Wash" for styling tools
 	Hint: string, -- what this step of the cut is about, shown instead of naming the tool
@@ -22,13 +23,13 @@ export type Stage = {
 }
 
 local tools: { Tool } = {
-	{ Id = "Clippers", Name = "Clippers", Icon = "⚡", Color = rgb(80, 140, 225), CutLength = 0.35, Hint = "Take the length down" },
-	{ Id = "Trimmers", Name = "Trimmers", Icon = "📏", Color = rgb(150, 105, 220), CutLength = 0.18, Hint = "Blend and sharpen the lines" },
-	{ Id = "Scissors", Name = "Scissors", Icon = "✂️", Color = rgb(225, 150, 60), CutLength = 0.6, Hint = "Shape and texture the length" },
-	{ Id = "Razor", Name = "Razor", Icon = "🪒", Color = rgb(210, 75, 75), CutLength = 0.04, Hint = "Clean, close finish" },
-	{ Id = "Comb", Name = "Comb", Icon = "💇", Color = rgb(225, 100, 165), Effect = "Style", Hint = "Neaten and style" },
-	{ Id = "Dryer", Name = "Hair Dryer", Icon = "💨", Color = rgb(70, 185, 205), Effect = "Volume", Hint = "Dry it and add volume" },
-	{ Id = "Shampoo", Name = "Shampoo", Icon = "🧴", Color = rgb(80, 175, 110), Effect = "Wash", Hint = "Wash and lather" },
+	{ Id = "Clippers", Name = "Clippers", Icon = "⚡", Palette = "blue", Color = rgb(80, 140, 225), CutLength = 0.35, Hint = "Take the length down" },
+	{ Id = "Trimmers", Name = "Trimmers", Icon = "📏", Palette = "purple", Color = rgb(150, 105, 220), CutLength = 0.18, Hint = "Blend and sharpen the lines" },
+	{ Id = "Scissors", Name = "Scissors", Icon = "✂️", Palette = "orange", Color = rgb(225, 150, 60), CutLength = 0.6, Hint = "Shape and texture the length" },
+	{ Id = "Razor", Name = "Razor", Icon = "🪒", Palette = "crimson", Color = rgb(210, 75, 75), CutLength = 0.04, Hint = "Clean, close finish" },
+	{ Id = "Comb", Name = "Comb", Icon = "💇", Palette = "pink", Color = rgb(225, 100, 165), Effect = "Style", Hint = "Neaten and style" },
+	{ Id = "Dryer", Name = "Hair Dryer", Icon = "💨", Palette = "hudBlue", Color = rgb(70, 185, 205), Effect = "Volume", Hint = "Dry it and add volume" },
+	{ Id = "Shampoo", Name = "Shampoo", Icon = "🧴", Palette = "green", Color = rgb(80, 175, 110), Effect = "Wash", Hint = "Wash and lather" },
 }
 
 local toolsById: { [string]: Tool } = {}
@@ -173,7 +174,6 @@ return table.freeze({
 		MaxSessionSeconds = 240,
 		MaxBarberDistance = 14, -- studs from the station's barber spot
 		StartDistance = 12,
-		DefaultEquipmentQuality = 0.85, -- basic gear; EquipmentService (M2) will supply real values
 	}),
 
 	-- Satisfaction (0..100) = weighted sum of these 0..100 scores. Weights must sum to 1.
