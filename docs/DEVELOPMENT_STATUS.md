@@ -85,10 +85,7 @@ Run through `BarberTestBridge` (new Studio-only command `SetPatience`). Details 
   for customers with arrival fades; unit tests 15/15.
 
 ## Customer look (verified in Studio playtest)
-- `src/server/Npc/HairStyles.luau`: hair made of rounded pieces (Sphere SpecialMeshes, no asset ids) that
-  fit the R15 head. Five styles (Classic, Swoop, Spiky, Curly, Long) plus a shared beard. Each piece belongs to a
-  haircut section. Cutting blends pieces toward a short shape or hides loose tufts below `DefaultMinLength`,
-  and a fixed stubble layer stays, so clipper/trimmer cuts read as a buzz.
+- Hair: superseded by strand hair (see "Strand hair" above; styles live in `src/shared/Hair/HairStyles.luau`).
 - `src/server/Npc/CustomerDetails.luau`: shoes with soles, belt and buckle, collar, chest pocket, eyebrows, and
   optional glasses (20%) and watch (30%) (`CustomerConfig.Appearance`). The model's `HairStyle` attribute names its style.
 - Haircut minigame: each step names its tool, and the tray shows "STEP n" badges plus an outline on the needed tool.
