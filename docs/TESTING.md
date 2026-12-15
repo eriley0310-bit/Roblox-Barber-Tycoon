@@ -24,7 +24,7 @@ and business maths, customer state machine, tutorial config, hair strands/fades,
 | 7 | Studio API access disabled | Warning in Output; in-memory data; game still playable |
 | 8 | Simulated load failure (live) | Player kicked, no data written |
 | 9 | Leave then rejoin quickly | Waits on session lock, then loads; no data loss |
-| 10 | Server shutdown with players | Data saved within BindToClose window |
+| 10 | Server shutdown with players | Data saved within BindToClose window, including the last player to leave (run in Studio 2026-12-14: pass) |
 | 11 | 8 players join | Each gets a distinct plot around the ring, each spawns facing its own shop; the 9th is kicked with a message (needs Server Size 8) |
 | 12 | Player leaves | Shop destroyed, plot freed, next joiner can use it |
 | 13 | Mobile emulator | HUD scales, buttons >= 48px, nothing off-screen |

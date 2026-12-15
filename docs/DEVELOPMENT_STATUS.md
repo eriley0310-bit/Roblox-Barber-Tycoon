@@ -144,6 +144,8 @@ Run through `BarberTestBridge` (new Studio-only command `SetPatience`). Details 
 
 ## Next tasks
 1. Run the 2-player ownership test (TESTING.md M1 #10).
-2. Fixes from the 2026-12-14 audit: final save lost when the last player leaves (DataService), separate Studio
-   DataStore, nearest-only hair building (HairController), Skip should advance one stage.
+2. Fixes from the 2026-12-14 audit: separate Studio DataStore, nearest-only hair building (HairController), Skip
+   should advance one stage. Done: the last player's final save is no longer lost at shutdown (BindToClose now waits
+   for saves `PlayerRemoving` already started; checked in Studio 2026-12-14: +37 cash survived stopping and restarting
+   Play against the live DataStore).
 3. M2 (equipment store, build mode).
