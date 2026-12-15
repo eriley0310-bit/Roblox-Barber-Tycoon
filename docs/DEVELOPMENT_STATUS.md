@@ -1,6 +1,6 @@
 # Development Status
 
-**Current milestone:** M1 (Phase 2 - Customers & Haircuts): done and playtested in Studio; next is M2 (Phase 3 - equipment store, build mode)
+**Current milestone:** M2 (Phase 3 - equipment): equipment store done and playtested in Studio; build mode and persistent layout next
 **Data schema version:** 1 (unchanged; M1 adds no saved fields)
 
 ## Verified in Studio (M0 playtest, Phase 1 code)
@@ -85,10 +85,7 @@ Run through `BarberTestBridge` (new Studio-only command `SetPatience`). Details 
   for customers with arrival fades; unit tests 15/15.
 
 ## Customer look (verified in Studio playtest)
-- `src/server/Npc/HairStyles.luau`: hair made of rounded pieces (Sphere SpecialMeshes, no asset ids) that
-  fit the R15 head. Five styles (Classic, Swoop, Spiky, Curly, Long) plus a shared beard. Each piece belongs to a
-  haircut section. Cutting blends pieces toward a short shape or hides loose tufts below `DefaultMinLength`,
-  and a fixed stubble layer stays, so clipper/trimmer cuts read as a buzz.
+- Hair: superseded by strand hair (see "Strand hair" above; styles live in `src/shared/Hair/HairStyles.luau`).
 - `src/server/Npc/CustomerDetails.luau`: shoes with soles, belt and buckle, collar, chest pocket, eyebrows, and
   optional glasses (20%) and watch (30%) (`CustomerConfig.Appearance`). The model's `HairStyle` attribute names its style.
 - Haircut minigame: each step names its tool, and the tray shows "STEP n" badges plus an outline on the needed tool.
@@ -125,6 +122,58 @@ Run through `BarberTestBridge` (new Studio-only command `SetPatience`). Details 
 - Checked: screenshots before/after tool pick, full cut paid $15, camera restored, unit tests 16/16.
 - Not checked: mobile/small screens (panel scales via UIScale), emoji look on other platforms.
 
+## M2 equipment store (verified in Studio playtest, 2026-12-14)
+- Equipment = the 7 haircut tools (`EquipmentConfig`), each level 1-3: Starter (free) -> Pro -> Elite, bought in order.
+  A tool's level only scales the minigame stages that use it: success zone x1 / x1.3 / x1.6, sweep period x1 / x1.2 /
+  x1.4 (slower), equipment quality 0.85 / 0.93 / 1.0 (averaged over the cut's tools, feeds satisfaction).
+- Saved as item ids `<tool>_<level>` in the existing `OwnedEquipment` list: no schema change.
+- `EquipmentService` (server) owns purchases: remotes `GetEquipment` / `BuyEquipment` (rate limited), price from config,
+  `EconomyService.Spend` category `Equipment`, idempotency key per item. `HaircutService` sends each stage its own
+  `ZoneWidth` / `SweepPeriod`; the client applies them per stage.
+- UI: Folk Stud UI kit vendored at `src/client/UI/FolkStudUI.luau` (`--!nocheck`), plus `M.equipment` / `M.setEquip`.
+  `EquipmentController` builds a GEAR square on the left rail and the store (Cutting / Styling tabs, a row per tool).
+  Toasts moved to their own `ToastUI` (DisplayOrder 60) so they show above the store.
+- Checked: unit tests 19/19; store opens from the rail; buy Clippers Pro ($350) via the remote; row shows Pro, LV 2/3,
+  next ELITE $1,400; unaffordable buy refused with a toast on top; affordable rows glint; Basic Haircut zone 0.364 on the
+  clippers stage (Pro) and 0.28 on the scissors stage (level 1); cut paid. Test purchase reverted afterwards.
+- Not checked: Elite level in a cut, Styling tab scroll and tab jump, phone sizes, gamepad/keyboard navigation of the
+  store. Tool icons are emoji (no art yet) and get no black outline. Prices are placeholders.
+
+## Folk Stud top bar (verified in Studio playtest, 2026-12-14)
+- The cash / reputation / rank bar is the kit's white sheet as a bar (white, 4 px black outline, 14 corners, faint
+  studs, hard shadow): lime gradient money (40 px), the kit's star icon with a gold reputation number, and the rank in
+  a purple gradient, in one row. Built in `UIController` with kit additions `M.sheet` (the bar), `M.label` (Heavy
+  font, 3.7 bevel stroke, gradient, hard drop at 30 px+) and `M.icon` (outlined art).
+- Checked: screenshot in Play; drop shadow follows the cash text. Not checked: phone sizes (still the old UIScale),
+  very large amounts (no K/M abbreviation yet).
+- Toasts (purchase and other notifications) are the same white sheet under the top bar: lime text with the star for
+  success, red for errors, white for info; they pop in (Back ease) and shrink away after 3.2 s. Checked by screenshot
+  with the real Notify remote (success and error) and that the toast hides itself.
+- The bottom-left shop panel uses the same sheet, stacked (`M.sheet(..., vertical)`): SHOP OPEN / CLOSED in lime / red,
+  customers, today's earned (lime) and spent (red), and a chunky kit button (`M.layoutButton`, hover/press pop and
+  menu sounds) that reads OPEN SHOP (lime) or CLOSE SHOP (red) via `M.setButtonColor`. Checked by screenshot, both
+  states, with a real click.
+- The haircut minigame panel and result card are kit panels (`M.panel`): gold-gradient title, step and section lines
+  (gold = current, lime = done), the kit track for overall progress, tool tiles as studded kit buttons in each tool's
+  palette (`HaircutConfig` `Palette`, small icons that clear the key number and name). The tool the step needs gets a
+  pulsing solid yellow halo outside its black outline, edged in black, so it stands out on every tile colour; the
+  gamepad selection (white ring) starts on that tool at each step. Tiles dim while cutting; a white timing track with a lime zone, gold Perfect strip and outlined marker;
+  STOP (red), CUT (lime) and SKIP (blue) kit buttons (`M.pressButton`, menu hover/press sounds). Checked in Play with
+  real key presses: pick screen, cutting screen, hits, finish and the result card (stars, pay, review); console clean.
+  Not checked: phone sizes, gamepad highlight by screenshot, Skip button on an optional stage by screenshot.
+
+## UI sounds (verified in Studio playtest, 2026-12-14)
+- One theme from one soft source note: "Cartoon Pop - Daily Sounds" (free Creator Store asset, looked up, not
+  invented). `SoundConfig` defines each sound as notes at different pitches: hover (high, very quiet), press, open
+  (rising pair), close (falling pair), success (rising major chord), error (low falling pair, replaces the buzz).
+- `UISounds` plays them with the Audio API: AudioPlayer per note -> shared AudioFilter (Lowpass12dB, 2800 Hz) ->
+  shared AudioReverb (0.35 s, quiet) -> AudioDeviceOutput, in `SoundService.UISounds`.
+- Hooked up: Folk Stud menus and kit buttons, including the haircut panel (kit hook `M.sound`), HUD Open/Close Shop,
+  toasts (success / error).
+- Checked: all 11 note players load; real mouse clicks played every note of Hover, Open, Press, Error, Close and
+  Success in order. Not checked: how it sounds by ear (pitch, volume and filter values are in `SoundConfig`),
+  haircut panel buttons during a cut; `Settings.SfxVolume` is not read yet (fixed `MasterVolume`).
+
 ## Blocked on user (Studio)
 1. Plugins > Manage Plugins > Rojo: allow script injection, then connect Rojo to `localhost:34872`.
 2. Workspace > `PlayerScriptsUseInputActionSystem` = Enabled (scripts cannot set it).
@@ -147,6 +196,8 @@ Run through `BarberTestBridge` (new Studio-only command `SetPatience`). Details 
 
 ## Next tasks
 1. Run the 2-player ownership test (TESTING.md M1 #10).
-2. Fixes from the 2026-12-14 audit: final save lost when the last player leaves (DataService), separate Studio
-   DataStore, nearest-only hair building (HairController), Skip should advance one stage.
-3. M2 (equipment store, build mode).
+2. Fixes from the 2026-12-14 audit: separate Studio DataStore, nearest-only hair building (HairController), Skip
+   should advance one stage. Done: the last player's final save is no longer lost at shutdown (BindToClose now waits
+   for saves `PlayerRemoving` already started; checked in Studio 2026-12-14: +37 cash survived stopping and restarting
+   Play against the live DataStore).
+3. M2: build mode and persistent layout (equipment store done).

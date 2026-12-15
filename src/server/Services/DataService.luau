@@ -31,6 +31,9 @@ local DataService = {}
 local profiles: { [Player]: Profile } = {}
 local loadedCallbacks: { (player: Player, data: PlayerData) -> () } = {}
 local releasingCallbacks: { (player: Player) -> () } = {}
+-- Final saves still in flight. BindToClose waits on this, because a player who left just before shutdown is
+-- already gone from `profiles` while their save runs.
+local releasesInFlight = 0
 local store: DataStore? = nil
 
 ----------------------------------------------------------------------
@@ -224,6 +227,7 @@ local function releaseProfile(player: Player)
 	end
 	profile.Released = true
 	profiles[player] = nil
+	releasesInFlight += 1
 
 	for _, callback in releasingCallbacks do
 		local ok, err = pcall(callback, player)
@@ -233,8 +237,12 @@ local function releaseProfile(player: Player)
 	end
 
 	profile.Released = false -- allow the final save below to run
-	saveProfile(profile, true)
+	local ok, err = pcall(saveProfile, profile, true)
+	if not ok then
+		warn("[DataService] Final save failed: " .. tostring(err))
+	end
 	profile.Released = true
+	releasesInFlight -= 1
 end
 
 ----------------------------------------------------------------------
@@ -396,20 +404,16 @@ function DataService.Start()
 	end)
 
 	game:BindToClose(function()
-		local remaining = 0
 		local all: { Player } = {}
 		for player in profiles do
 			table.insert(all, player)
 		end
 		for _, player in all do
-			remaining += 1
-			task.spawn(function()
-				releaseProfile(player)
-				remaining -= 1
-			end)
+			task.spawn(releaseProfile, player)
 		end
+		-- Also waits for releases PlayerRemoving started before shutdown (the last player to leave).
 		local startedAt = os.clock()
-		while remaining > 0 and os.clock() - startedAt < DataConfig.ShutdownTimeout do
+		while releasesInFlight > 0 and os.clock() - startedAt < DataConfig.ShutdownTimeout do
 			task.wait(0.1)
 		end
 	end)

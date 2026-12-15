@@ -7,6 +7,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
 local CustomerConfig = require(Shared.Config.CustomerConfig)
+local EquipmentConfig = require(Shared.Config.EquipmentConfig)
+local EquipmentMath = require(Shared.Utilities.EquipmentMath)
 local HaircutConfig = require(Shared.Config.HaircutConfig)
 local TutorialConfig = require(Shared.Config.TutorialConfig)
 local CustomerStates = require(Shared.Constants.CustomerStates)
@@ -35,6 +37,52 @@ local function expect(condition: boolean, message: string)
 end
 
 local tests: { { name: string, run: () -> () } } = {
+	{
+		name = "EquipmentConfig covers every tray tool; higher levels are easier and cost more",
+		run = function()
+			for _, toolId in HaircutConfig.TrayOrder do
+				local item = EquipmentConfig.Items[toolId]
+				expect(item ~= nil, "no equipment for " .. toolId)
+				expect(#item.Names == EquipmentConfig.MaxLevel and #item.Prices == EquipmentConfig.MaxLevel, toolId .. " level count")
+				expect(item.Prices[1] == 0, toolId .. " starter must be free")
+				for level = 2, EquipmentConfig.MaxLevel do
+					expect(item.Prices[level] > item.Prices[level - 1], toolId .. " prices must rise")
+				end
+			end
+			local levels = EquipmentConfig.Levels
+			expect(levels[1].ZoneScale == 1 and levels[1].SweepScale == 1, "level 1 is the unscaled base")
+			for level = 2, EquipmentConfig.MaxLevel do
+				expect(levels[level].ZoneScale > levels[level - 1].ZoneScale, "zone grows at level " .. level)
+				expect(levels[level].SweepScale > levels[level - 1].SweepScale, "sweep slows at level " .. level)
+				expect(levels[level].Quality > levels[level - 1].Quality and levels[level].Quality <= 1, "quality at level " .. level)
+			end
+			-- The widest zone must still fit the client's clamp (0.6) on the easiest difficulty.
+			local widest = EquipmentMath.Timing(HaircutConfig.Timing.ZoneWidth[1], 1, EquipmentConfig.MaxLevel)
+			expect(widest <= 0.6, "level " .. EquipmentConfig.MaxLevel .. " zone too wide: " .. widest)
+		end,
+	},
+	{
+		name = "EquipmentMath levels, next upgrade and timing",
+		run = function()
+			local owned = { "chair_basic", "clippers_basic" }
+			expect(EquipmentMath.LevelOf(owned, "Clippers") == 1, "starter is level 1")
+			local level, price = EquipmentMath.NextUpgrade(owned, "Clippers")
+			expect(level == 2 and price == EquipmentConfig.Items.Clippers.Prices[2], "next is level 2")
+			table.insert(owned, EquipmentMath.ItemId("Clippers", 2))
+			expect(EquipmentMath.ItemId("Clippers", 2) == "clippers_2", "item id")
+			expect(EquipmentMath.LevelOf(owned, "Clippers") == 2, "level 2 owned")
+			expect(EquipmentMath.LevelOf(owned, "Razor") == 1, "other tools unchanged")
+			table.insert(owned, "clippers_3")
+			expect(EquipmentMath.NextUpgrade(owned, "Clippers") == nil, "maxed has no next")
+			expect(EquipmentMath.NextUpgrade(owned, "Nope") == nil, "unknown tool")
+			expect(EquipmentMath.Levels(owned).Clippers == 3, "Levels map")
+			local zone1, sweep1 = EquipmentMath.Timing(0.2, 1.5, 1)
+			local zone3, sweep3 = EquipmentMath.Timing(0.2, 1.5, 3)
+			expect(zone1 == 0.2 and sweep1 == 1.5, "level 1 unscaled")
+			expect(zone3 > zone1 and sweep3 > sweep1, "level 3 easier")
+			expect(EquipmentMath.Quality(99) == EquipmentConfig.Levels[EquipmentConfig.MaxLevel].Quality, "level clamps")
+		end,
+	},
 	{
 		name = "Format.Money formats with commas and sign",
 		run = function()

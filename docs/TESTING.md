@@ -24,7 +24,7 @@ and business maths, customer state machine, tutorial config, hair strands/fades,
 | 7 | Studio API access disabled | Warning in Output; in-memory data; game still playable |
 | 8 | Simulated load failure (live) | Player kicked, no data written |
 | 9 | Leave then rejoin quickly | Waits on session lock, then loads; no data loss |
-| 10 | Server shutdown with players | Data saved within BindToClose window |
+| 10 | Server shutdown with players | Data saved within BindToClose window, including the last player to leave (run in Studio 2026-12-14: pass) |
 | 11 | 8 players join | Each gets a distinct plot around the ring, each spawns facing its own shop; the 9th is kicked with a message (needs Server Size 8) |
 | 12 | Player leaves | Shop destroyed, plot freed, next joiner can use it |
 | 13 | Mobile emulator | HUD scales, buttons >= 48px, nothing off-screen |
@@ -51,6 +51,18 @@ Shop has 1 chair and 3 waiting seats; `MaxCustomersPerShop` = 6.
 | 11 | Double payment: same idempotency key twice; replay Hit/Skip/Cancel after the cut | Second payment `DuplicatePayment`; cash, ledger and served count unchanged | Pass |
 | 12 | Bad amounts (0, -5, 1.5, NaN, 1e12, inf) and overspend | `InvalidAmount` / `InsufficientFunds` | Pass |
 | 13 | Client exploits (wrong/old session ids, junk values, 40-hit burst, Skip on required steps) | Ignored, rate limited, no errors | Pass (fake-player agent run) |
+
+## Manual checklist - M2 equipment store (RUN 2026-12-14 unless noted)
+
+| # | Scenario | Expected | Result |
+| --- | --- | --- | --- |
+| 1 | Click GEAR on the left rail | Store pops open with Cutting / Styling tabs, one row per tool at LV 1/3 | Pass |
+| 2 | Buy a tool you can afford | Cash drops by the price, toast, row shows the next level and price | Pass (Clippers Pro, $350) |
+| 3 | Buy a tool you can't afford | "You don't have enough cash" toast above the store, nothing changes | Pass |
+| 4 | Buy past level 3 | `EquipmentMaxed`, row shows flat MAXED! | NOT RUN (unit test covers the maths) |
+| 5 | Haircut with an upgraded tool | That tool's stages have a wider zone and slower bar; other stages unchanged | Pass (0.364 vs 0.28) |
+| 6 | Rejoin after buying | Levels kept | NOT RUN |
+| 7 | Phone size / gamepad | Store fits and can be used | NOT RUN |
 
 ## Required scenarios not yet applicable
 Pathfinding failure, furniture blocking, employee removal, campaign expiry: arrive with Phases 3-5.
