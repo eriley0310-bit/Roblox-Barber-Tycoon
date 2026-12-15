@@ -1,6 +1,6 @@
 # Development Status
 
-**Current milestone:** M2 (Phase 3 - equipment): equipment store done and playtested in Studio; build mode and persistent layout next
+**Current milestone:** M2 (Phase 3 - equipment): equipment store and build mode with a saved layout done and tested in Studio (build mode visuals not yet seen on screen)
 **Data schema version:** 1 (unchanged; M1 adds no saved fields)
 
 ## Verified in Studio (M0 playtest, Phase 1 code)
@@ -122,6 +122,42 @@ Run through `BarberTestBridge` (new Studio-only command `SetPatience`). Details 
 - Checked: screenshots before/after tool pick, full cut paid $15, camera restored, unit tests 16/16.
 - Not checked: mobile/small screens (panel scales via UIScale), emoji look on other platforms.
 
+## M2 build mode and saved layout (server and logic verified in Studio, 2026-12-14; visuals NOT seen)
+- Barber stations and waiting chairs are furniture: one Model per placement (`Furniture_<Id>`, attributes
+  `FurnitureId` / `Item`) under the shop's `Furniture` folder, built by `ShopBuilder.BuildItem` from the saved layout.
+  `ShopConfig.Stations` / `WaitingSeatX/Z` are gone; the side tables between the old fixed chairs were dropped.
+- `FurnitureConfig`: 2-stud grid over the inner floor (19 x 14 cells), catalog (Barber Station $600, max 4; Waiting
+  Chair $90, max 8; at least 1 of each), no-build areas (entrance and reception, shop control, staff door, wash
+  station, shelf, coat rack, lamp, plants), selling refunds 50%. Default layout = the old fixed positions.
+- `FurnitureMath` (shared, pure): footprint with quarter turns, snapping, `CanPlace` (grid, blocked areas, overlaps,
+  NaN / fractions / bad rotation), `Sanitize` for saves (drops bad entries; an empty or below-minimum save becomes the
+  default layout).
+- Saved in the existing `FurniturePlacements` list ({ Id, Item, X, Z, R }): no schema change. `ShopService` cleans the
+  layout before building the shop.
+- `FurnitureService` (server, single writer of the layout): remotes `GetFurniture`, `EditFurniture(action, args)`
+  with Buy / Move / Sell, rate limited. Edits need a closed, empty shop (`FurnitureShopBusy`). Buys charge category
+  `Furniture`, sales earn new revenue category `FurnitureSale`. After an edit it rebuilds that one item and calls
+  `StationService.Refresh` / `QueueService.Refresh` (re-read tags).
+- Customer cap now follows the furniture: stations + waiting chairs + `ExtraCustomersPerShop` (2), at most
+  `MaxCustomersPerShop` (14). Starter shop: still 6.
+- Client `BuildController`: BUILD square on the left rail (hammer) or B. Folk Stud bottom panel with the catalog,
+  PLACE / TURN [R] / CANCEL [Q] while placing, MOVE / SELL / BACK for a clicked item, DONE [B]. Client-only grid lines,
+  red no-build areas and a lime / red ghost box (with a strip on the side the sitter faces) snapped under the mouse,
+  the last tap, or the screen centre on a gamepad. Gamepad: A places or selects, Y turns, B backs out.
+- Checked in Studio: unit tests 21/21; default layout matches the old positions; via the test bridge (same code path as
+  the remote) buy a chair, buy a second station, move a chair with a turn, sell the second station (+50%),
+  refused: blocked spot, selling the last station, editing while open; cash matched every step; layout kept after
+  stopping and restarting Play; customers sat in the moved chair and the cap let in exactly 7 (1 + 4 + 2). Build
+  panel screenshot: catalog and placing rows show; the ghost turns red on a blocked cell (read from its colour).
+- Also checked with real mouse input (overhead camera held by the test script): a click on a blocked cell does
+  nothing, a click on a free cell buys there, clicking an item selects it (highlight, MOVE / SELL $45), MOVE + click
+  moves it, SELL refunds; R / Q keys work. A customer walked to a station placed mid-room (cell (1, 6)) and sat.
+- NOT checked: anything by eye. Studio's 3D view stopped drawing during these tests (a bright test block in front of
+  the camera did not show either; the UI still drew), so the grid, box, highlight and furniture look are unseen.
+  Also not checked: touch, gamepad, phone sizes, a haircut at a mid-room station.
+- Test leftovers in the saved layout: an extra waiting chair (F5, mid-room at cell (12, 4), turned) and a second
+  barber station (F6, mid-left at cell (1, 6)). Sell them in build mode ($45 and $300) if you don't want them.
+
 ## M2 equipment store (verified in Studio playtest, 2026-12-14)
 - Equipment = the 7 haircut tools (`EquipmentConfig`), each level 1-3: Starter (free) -> Pro -> Elite, bought in order.
   A tool's level only scales the minigame stages that use it: success zone x1 / x1.3 / x1.6, sweep period x1 / x1.2 /
@@ -200,4 +236,5 @@ Run through `BarberTestBridge` (new Studio-only command `SetPatience`). Details 
    should advance one stage. Done: the last player's final save is no longer lost at shutdown (BindToClose now waits
    for saves `PlayerRemoving` already started; checked in Studio 2026-12-14: +37 cash survived stopping and restarting
    Play against the live DataStore).
-3. M2: build mode and persistent layout (equipment store done).
+3. M2: look at build mode on screen (grid, ghost, real clicks, touch, gamepad) and check NPC pathing around moved
+   stations; then decor items if wanted.

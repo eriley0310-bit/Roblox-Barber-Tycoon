@@ -17,6 +17,7 @@ local CustomerService = require(Services.CustomerService)
 local DataService = require(Services.DataService)
 local EconomyService = require(Services.EconomyService)
 local EquipmentService = require(Services.EquipmentService)
+local FurnitureService = require(Services.FurnitureService)
 local HaircutService = require(Services.HaircutService)
 local QueueService = require(Services.QueueService)
 local ShopService = require(Services.ShopService)
@@ -210,6 +211,19 @@ local commands: { [string]: (...any) -> any } = {
 		end
 		DataService.MarkDirty(player)
 		return EquipmentService.GetLevels(player)
+	end,
+	Furniture = function(userId)
+		local player = playerFor(userId)
+		return {
+			Layout = FurnitureService.GetLayout(player),
+			Busy = FurnitureService.BusyReason(player),
+			Stations = #StationService.GetStations(player),
+			Seats = QueueService.Capacity(player),
+		}
+	end,
+	-- action "Buy" { Item, X, Z, R } | "Move" { Id, X, Z, R } | "Sell" { Id }, the same path as the remote.
+	EditFurniture = function(userId, action, args)
+		return table.pack(FurnitureService.Edit(playerFor(userId), action, args))
 	end,
 	UnitTests = function()
 		return table.pack(UnitTests.Run())

@@ -12,6 +12,7 @@ local Theme = require(Shared.Constants.Theme)
 local Network = require(Shared.Network.Network)
 local Types = require(Shared.Types.Types)
 local Format = require(Shared.Utilities.Format)
+local FurnitureMath = require(Shared.Utilities.FurnitureMath)
 local RateLimiter = require(script.Parent.RateLimiter)
 local Signal = require(Shared.Utilities.Signal)
 
@@ -104,7 +105,13 @@ local function menuRows(player: Player): { ShopProps.MenuRow }
 end
 
 local function buildShop(player: Player, plot: PlotService.Plot): ShopRuntime
-	local built = ShopBuilder.Build(player, plot, menuRows(player))
+	-- The saved furniture layout, cleaned (bad entries dropped, defaults for a never-edited shop) and kept that way.
+	local data = DataService.GetData(player)
+	local layout = FurnitureMath.Sanitize(if data then data.FurniturePlacements else nil)
+	if data then
+		data.FurniturePlacements = layout
+	end
+	local built = ShopBuilder.Build(player, plot, menuRows(player), layout)
 	return {
 		Owner = player,
 		Plot = plot,
@@ -140,9 +147,23 @@ function ShopService.GetShopModel(player: Player): Model?
 	return if runtime then runtime.Model else nil
 end
 
+-- Navigation anchors. The reception spot follows the welcome desk, which build mode can move.
 function ShopService.GetMarkers(player: Player): ShopMarkers?
 	local runtime = shops[player]
-	return if runtime then runtime.Markers else nil
+	if not runtime then
+		return nil
+	end
+	local furniture = runtime.Model:FindFirstChild("Furniture")
+	if furniture then
+		for _, item in furniture:GetChildren() do
+			local spot = if item:GetAttribute("Item") == "ReceptionDesk" then item:FindFirstChild("ReceptionSpot") else nil
+			if spot and spot:IsA("BasePart") then
+				runtime.Markers.ReceptionSpot = spot.CFrame
+				break
+			end
+		end
+	end
+	return runtime.Markers
 end
 
 -- Players whose shop is currently built (loaded owners).
@@ -179,6 +200,11 @@ function ShopService.SetOpen(player: Player, open: boolean): boolean
 		notify(player, "Shop closed. Current customers will finish their appointments.", "info")
 	end
 	return true
+end
+
+function ShopService.GetCustomerCount(player: Player): number
+	local runtime = shops[player]
+	return if runtime then runtime.CustomersInShop else 0
 end
 
 -- Hook for CustomerService (Phase 2): keeps the HUD customer count server-authoritative.

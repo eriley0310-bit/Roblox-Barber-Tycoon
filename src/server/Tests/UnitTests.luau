@@ -9,6 +9,8 @@ local Shared = ReplicatedStorage.Shared
 local CustomerConfig = require(Shared.Config.CustomerConfig)
 local EquipmentConfig = require(Shared.Config.EquipmentConfig)
 local EquipmentMath = require(Shared.Utilities.EquipmentMath)
+local FurnitureConfig = require(Shared.Config.FurnitureConfig)
+local FurnitureMath = require(Shared.Utilities.FurnitureMath)
 local HaircutConfig = require(Shared.Config.HaircutConfig)
 local TutorialConfig = require(Shared.Config.TutorialConfig)
 local CustomerStates = require(Shared.Constants.CustomerStates)
@@ -361,6 +363,98 @@ local tests: { { name: string, run: () -> () } } = {
 				end
 			end
 			expect(PlotService.Layout.PlazaRadius > WorldConfig.Plaza.ShopRadius + WorldConfig.Plaza.ShopSize.Z, "plaza fits its shops")
+		end,
+	},
+	{
+		name = "Default furniture layout is valid and matches the old fixed positions",
+		run = function()
+			local layout = FurnitureMath.Sanitize({})
+			expect(#layout == #FurnitureConfig.DefaultLayout, "empty save gives the default layout")
+			for _, p in layout do
+				local others = {}
+				for _, o in layout do
+					if o.Id ~= p.Id then
+						table.insert(others, o)
+					end
+				end
+				expect(FurnitureMath.CanPlace(others, p), "default " .. p.Id .. " fits")
+			end
+			-- The starter station keeps its chair at shop-local (-10, -8), the chairs at x 17, z -4 / 0 / 4.
+			local x, z, yaw = FurnitureMath.Center(layout[1])
+			expect(x == -10 and z == -8 and yaw == 0, "station centre")
+			for i, wantZ in { -4, 0, 4 } do
+				local cx, cz = FurnitureMath.Center(layout[i + 1])
+				expect(cx == 17 and cz == wantZ, "waiting chair " .. i)
+			end
+			-- Fixtures keep their old spots: desk at (8, 8) with its customer spot (6, 4.5) inside the footprint,
+			-- the shelf against the left wall facing the room, the lamp by the chairs.
+			local byItem = {}
+			for _, p in layout do
+				byItem[p.Item] = p
+			end
+			local dx, dz = FurnitureMath.Center(byItem.ReceptionDesk)
+			expect(dx == 8 and dz + 1 == 8, "desk at (8, 8)")
+			expect(math.abs((dx - 2) - 6) < 1e-6 and math.abs((dz - 2.5) - 4.5) < 1e-6, "check-in spot at (6, 4.5)")
+			local sx, sz, syaw = FurnitureMath.Center(byItem.ProductShelf)
+			local back = CFrame.new(sx, 0, sz) * CFrame.Angles(0, syaw, 0) * CFrame.new(0, 0, 1)
+			expect(math.abs(back.Position.X - -19) < 1e-6 and sz == 3, "shelf back on the left wall")
+			expect(back.LookVector:Dot(Vector3.new(1, 0, 0)) > 0.999, "shelf faces into the room")
+			local lx, lz = FurnitureMath.Center(byItem.FloorLamp)
+			expect(lx == 18 and lz == -7, "lamp by the chairs")
+			-- A save from before the fixtures were furniture keeps its own items and gets the fixtures added.
+			local old = FurnitureMath.Sanitize({
+				{ Id = "F1", Item = "BarberStation", X = 2, Z = 0, R = 0 },
+				{ Id = "F2", Item = "WaitingChair", X = 17, Z = 4, R = 1 },
+				{ Id = "F5", Item = "WaitingChair", X = 12, Z = 4, R = 2 },
+			})
+			expect(#old == 6 and FurnitureMath.Find(old, "F5") ~= nil, "old save keeps its items")
+			expect(FurnitureMath.Count(old, "ReceptionDesk") == 1 and FurnitureMath.Count(old, "ProductShelf") == 1 and FurnitureMath.Count(old, "FloorLamp") == 1, "fixtures added")
+			for _, item in FurnitureConfig.Items do
+				expect(item.Min >= 1 and item.Max >= item.Min, item.Id .. " limits")
+				expect(if item.Buyable then item.Price > 0 else item.Min == 1 and item.Max == 1, item.Id .. " price or fixture")
+				expect(not item.Buyable or table.find(FurnitureConfig.Catalog, item.Id) ~= nil, item.Id .. " buyable items are in the catalog")
+				expect(FurnitureMath.Count(FurnitureConfig.DefaultLayout, item.Id) >= item.Min, item.Id .. " default meets the minimum")
+			end
+		end,
+	},
+	{
+		name = "Furniture placement rejects overlaps, blocked areas, bad cells and junk saves",
+		run = function()
+			local layout = FurnitureMath.Sanitize({})
+			local function try(item: string, x: any, z: any, r: any): (boolean, string?)
+				return FurnitureMath.CanPlace(layout, { Id = "T", Item = item, X = x, Z = z, R = r })
+			end
+			expect(not try("WaitingChair", 3, 1, 0), "overlapping the station")
+			expect(select(2, try("WaitingChair", 9, 12, 0)) == "FurnitureBlocked", "on the entrance")
+			expect(select(2, try("WaitingChair", 18, 0, 0)) == "FurnitureOutOfBounds", "past the right wall")
+			expect(select(2, try("WaitingChair", -1, 0, 0)) == "FurnitureOutOfBounds", "negative cell")
+			expect(select(2, try("WaitingChair", 1.5, 0, 0)) == "FurnitureOutOfBounds", "half cell")
+			expect(select(2, try("WaitingChair", 0 / 0, 0, 0)) == "FurnitureOutOfBounds", "NaN")
+			expect(select(2, try("WaitingChair", 4, 8, 5)) == "FurnitureOutOfBounds", "bad rotation")
+			expect(select(2, try("Sofa", 4, 8, 0)) == "UnknownFurniture", "unknown item")
+			expect(try("WaitingChair", 8, 6, 0), "free spot in the middle")
+			-- Turning swaps the footprint: a station on its side is 6 wide and 5 deep.
+			local w, d = FurnitureMath.Footprint("BarberStation", 1)
+			expect(w == 6 and d == 5, "rotated footprint")
+			-- Snap centres the footprint on the pointer and clamps to the grid.
+			local sx, sz = FurnitureMath.Snap("WaitingChair", 0, 17, -4)
+			expect(sx == 17 and sz == 4, "snap to the default chair cell")
+			local cx, cz = FurnitureMath.Snap("BarberStation", 0, 500, 500)
+			expect(cx == FurnitureConfig.Columns - 5 and cz == FurnitureConfig.Rows - 6, "snap clamps")
+			-- Junk saves: bad entries dropped, overlaps dropped, missing minimum -> default layout.
+			local cleaned = FurnitureMath.Sanitize({
+				{ Id = "F1", Item = "BarberStation", X = 2, Z = 0, R = 0 },
+				{ Id = "F2", Item = "WaitingChair", X = 17, Z = 4, R = 1 },
+				{ Id = "F3", Item = "WaitingChair", X = 17, Z = 4, R = 1 }, -- overlaps F2
+				{ Id = "F4", Item = "Sofa", X = 8, Z = 6, R = 0 },
+				"junk",
+			})
+			-- F1 and F2 survive, F3 / Sofa / junk are dropped, and the three fixtures come back at their defaults.
+			expect(#cleaned == 5, "kept only the valid entries plus the fixtures")
+			expect(#FurnitureMath.Sanitize({ { Id = "F2", Item = "WaitingChair", X = 17, Z = 4, R = 1 } }) == #FurnitureConfig.DefaultLayout, "no station -> default layout")
+			expect(FurnitureMath.NextId(layout) == "F5", "next id")
+			expect(select(2, try("ReceptionDesk", 1, 1, 0)) ~= nil, "desk can't go on the station")
+			expect(FurnitureMath.SellPrice("WaitingChair") == math.floor(FurnitureConfig.Items.WaitingChair.Price * FurnitureConfig.SellFraction), "sell price")
 		end,
 	},
 }

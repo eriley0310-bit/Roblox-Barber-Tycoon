@@ -3,7 +3,10 @@
 --
 -- Gameplay contract (other services depend on these; keep them when restyling):
 --   * BarberStation-tagged Models with StationId + SeatPoint / BarberSpot / CustomerApproach markers
---   * WaitingSeat-tagged Seats with WaitingIndex, at ShopConfig.WaitingSeatX/Z
+--   * WaitingSeat-tagged Seats with WaitingIndex
+--   Both are furniture (build mode): one Model per placement under the shop's "Furniture" folder, built from the
+--   owner's saved layout (FurnitureConfig grid) by ShopBuilder.BuildItem. The shop model keeps its origin in the
+--   "ShopOrigin" attribute so items can be rebuilt later.
 --   * a "ShopControl" child (tutorial highlight) holding the owner-only prompt
 --   * the walkable route: sidewalk -> door (x = 0) -> desk -> chairs / waiting seats
 -- Coordinates are shop-local: origin on the plot surface at the shop centre, +Z = street side.
@@ -12,7 +15,9 @@ local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
+local FurnitureConfig = require(Shared.Config.FurnitureConfig)
 local ShopConfig = require(Shared.Config.ShopConfig)
+local FurnitureMath = require(Shared.Utilities.FurnitureMath)
 local ShopStyleConfig = require(Shared.Config.ShopStyleConfig)
 local Kit = require(script.Parent.BuildKit)
 local Props = require(script.Parent.ShopProps)
@@ -377,68 +382,104 @@ local function buildInteriorFinish(ctx: Ctx)
 	Kit.Part(finish, "CrownRight", Vector3.new(0.4, 0.4, innerD), at(rightX - 0.2, ceiling - 0.2, 0), P.Stone, M.Wood)
 end
 
-local function buildStation(ctx: Ctx, stationDef: { Id: string, X: number }, ownerId: number)
-	local at = ctx.at
-	local f = ctx.floorTop
-	local x = stationDef.X
-	local wallZ = -ctx.D / 2 + ctx.T + 0.2 -- in front of the wainscot
+----------------------------------------------------------------------
+-- Furniture (build mode). Each builder gets `o`: the footprint centre on the floor, turned by the placement.
+----------------------------------------------------------------------
 
-	local station = Instance.new("Model")
-	station.Name = stationDef.Id
-	station:SetAttribute("StationId", stationDef.Id)
-	station:SetAttribute("OwnerUserId", ownerId)
-	station:SetAttribute("ChairId", ShopConfig.StartingEquipment[1])
-	station:SetAttribute("MirrorId", ShopConfig.StartingEquipment[2])
-	station:SetAttribute("WorkstationId", ShopConfig.StartingEquipment[3])
-	station:SetAttribute("ToolId", ShopConfig.StartingEquipment[4])
+-- Barber station. The chair sits at o facing the mirror (-Z); the barber stands and the customer walks up on +Z.
+local function buildStation(item: Model, o: CFrame, stationId: string)
+	item:SetAttribute("StationId", stationId)
+	item:SetAttribute("ChairId", ShopConfig.StartingEquipment[1])
+	item:SetAttribute("MirrorId", ShopConfig.StartingEquipment[2])
+	item:SetAttribute("WorkstationId", ShopConfig.StartingEquipment[3])
+	item:SetAttribute("ToolId", ShopConfig.StartingEquipment[4])
 
-	Props.Vanity(station, at(x, f, wallZ) * FACE_ROOM_FROM_BACK)
-	local seat = Props.BarberChair(station, at(x, f, -8))
-	Props.ToolCart(station, at(x - 3.4, f, -8.6))
-	Props.Pendant(station, at(x, ctx.top - 0.3, -8.6), 2.6)
+	Props.Vanity(item, o * CFrame.new(0, 0, -5.8) * FACE_ROOM_FROM_BACK)
+	local seat = Props.BarberChair(item, o)
+	Props.ToolCart(item, o * CFrame.new(-3.4, 0, -0.6))
+	Props.Pendant(item, o * CFrame.new(0, ShopConfig.Shop.Size.Y - 0.3, -0.6), 2.6)
 
 	-- Gameplay anchors (customer seating, barber standing spot, approach point).
 	local function marker(name: string, cf: CFrame)
-		Kit.Part(station, name, Vector3.new(1, 0.2, 1), cf, Color3.new(1, 1, 1), nil, { transparency = 1 })
+		Kit.Part(item, name, Vector3.new(1, 0.2, 1), cf, Color3.new(1, 1, 1), nil, { transparency = 1 })
 	end
 	marker("SeatPoint", seat.CFrame * CFrame.new(0, 0.6, 0))
-	marker("BarberSpot", at(x, f + 0.1, -4.2))
-	marker("CustomerApproach", at(x, f + 0.1, -2.5))
+	marker("BarberSpot", o * CFrame.new(0, 0.1, 3.8))
+	marker("CustomerApproach", o * CFrame.new(0, 0.1, 5.5))
 
-	CollectionService:AddTag(station, "BarberStation")
-	station.PrimaryPart = seat
-	station.Parent = ctx.model
+	CollectionService:AddTag(item, "BarberStation")
+	item.PrimaryPart = seat
+end
+
+-- Waiting armchair around a gameplay Seat; the sitter faces -Z.
+local function buildWaitingChair(item: Model, o: CFrame, waitingIndex: number)
+	local seat = Kit.Part(item, "WaitingSeat", Vector3.new(2, 1, 2), o * CFrame.new(0, 1.2, 0), P.Leather, M.Leather, {
+		collide = true,
+		class = "Seat",
+	})
+	-- Reserved for customers (QueueService); players must not get stuck in them.
+	seat.Disabled = true
+	seat:SetAttribute("WaitingIndex", waitingIndex)
+	CollectionService:AddTag(seat, "WaitingSeat")
+	Props.WaitingChair(item, seat)
+	item.PrimaryPart = seat
+end
+
+-- Welcome desk. The desk stands toward +Z with its stool behind; customers check in on the -Z side, at the
+-- "ReceptionSpot" marker (it faces the desk), which is inside the footprint so nothing can block it.
+local function buildReceptionDesk(item: Model, o: CFrame)
+	Props.ReceptionDesk(item, o * CFrame.new(0, 0, 1))
+	Kit.Part(item, "ReceptionSpot", Vector3.new(1, 0.2, 1), o * CFrame.new(-2, 0, -2.5) * CFrame.Angles(0, math.pi, 0), Color3.new(1, 1, 1), nil, { transparency = 1 })
+end
+
+-- Grooming products shelf: its back on the footprint's +Z edge (against a wall by default), facing -Z.
+local function buildProductShelf(item: Model, o: CFrame)
+	Props.RetailShelf(item, o * CFrame.new(0, 0, 1), 6)
+end
+
+-- Builds one placed item into the shop's Furniture folder. `order` sorts waiting chairs (queue order).
+function ShopBuilder.BuildItem(shopModel: Model, placement: FurnitureConfig.Placement, order: number): Model?
+	local shopCF = shopModel:GetAttribute("ShopOrigin")
+	local folder = shopModel:FindFirstChild("Furniture")
+	if typeof(shopCF) ~= "CFrame" or not folder then
+		return nil
+	end
+	local x, z, yaw = FurnitureMath.Center(placement)
+	local o = shopCF * CFrame.new(x, ShopConfig.Shop.FloorThickness, z) * CFrame.Angles(0, yaw, 0)
+	local item = Instance.new("Model")
+	item.Name = "Furniture_" .. placement.Id
+	item:SetAttribute("FurnitureId", placement.Id)
+	item:SetAttribute("Item", placement.Item)
+	item:SetAttribute("OwnerUserId", shopModel:GetAttribute("OwnerUserId"))
+	if placement.Item == "BarberStation" then
+		buildStation(item, o, "Station_" .. placement.Id)
+	elseif placement.Item == "WaitingChair" then
+		buildWaitingChair(item, o, order)
+	elseif placement.Item == "ReceptionDesk" then
+		buildReceptionDesk(item, o)
+	elseif placement.Item == "ProductShelf" then
+		buildProductShelf(item, o)
+	elseif placement.Item == "FloorLamp" then
+		Props.FloorLamp(item, o)
+	else
+		item:Destroy()
+		return nil
+	end
+	item.Parent = folder
+	return item
 end
 
 local function buildWaitingArea(ctx: Ctx)
 	local at = ctx.at
 	local f = ctx.floorTop
 	local waiting = Kit.Model(ctx.model, "WaitingArea")
-	local seatX = ShopConfig.WaitingSeatX
+	local seatX = 17
 	local wallX = ctx.W / 2 - ctx.T - 0.2
 
-	for index, z in ShopConfig.WaitingSeatZ do
-		local seat = Kit.Part(waiting, "WaitingSeat" .. index, Vector3.new(2, 1, 2), at(seatX, f + 1.2, z) * CFrame.Angles(0, math.rad(90), 0), P.Leather, M.Leather, {
-			collide = true,
-			class = "Seat",
-		})
-		-- Reserved for customers (QueueService); players must not get stuck in them.
-		seat.Disabled = true
-		seat:SetAttribute("WaitingIndex", index)
-		CollectionService:AddTag(seat, "WaitingSeat")
-		Props.WaitingChair(waiting, seat)
-	end
-
-	-- Side tables in the gaps between chairs.
-	local seatsZ = ShopConfig.WaitingSeatZ
-	for i = 1, #seatsZ - 1 do
-		Props.SideTable(waiting, at(seatX + 0.2, f, (seatsZ[i] + seatsZ[i + 1]) / 2), i)
-	end
-
+	-- The chairs and the floor lamp are furniture; the waiting corner keeps its rug, TV and plant.
 	Props.Rug(waiting, at(seatX - 1.6, f, 0), 6, 12, P.Rug)
 	Props.TV(waiting, at(wallX, 8.4, 0) * FACE_ROOM_FROM_RIGHT, 6.2, 3.6)
 	Props.Plant(waiting, at(seatX + 0.3, f, 9.6), 1)
-	Props.FloorLamp(waiting, at(seatX + 0.5, f, -7.0))
 end
 
 local function buildDecor(ctx: Ctx, menuRows: { Props.MenuRow })
@@ -457,8 +498,7 @@ local function buildDecor(ctx: Ctx, menuRows: { Props.MenuRow })
 	Props.InteriorDoor(decor, at(8.5, f, backWall) * FACE_ROOM_FROM_BACK, "STAFF ONLY")
 	Props.WashStation(decor, at(15.6, f, backWall) * FACE_ROOM_FROM_BACK)
 
-	-- Left wall: product shelf, clock, poster, price board, coat rack.
-	Props.RetailShelf(decor, at(leftWall, f, 3) * FACE_ROOM_FROM_LEFT, 6)
+	-- Left wall: clock, poster, price board, coat rack (the product shelf is furniture).
 	Props.Clock(decor, at(leftWall, 10.5, -3) * FACE_ROOM_FROM_LEFT)
 	Props.Poster(decor, at(leftWall, 7.5, -9) * FACE_ROOM_FROM_LEFT, 3.2, 4.2, "THE CLASSIC CUT", "sharp lines, every time", P.Accent)
 	Props.MenuBoard(decor, at(leftWall, 7.4, 9.5) * FACE_ROOM_FROM_LEFT, 4.6, 5, menuRows)
@@ -482,7 +522,7 @@ end
 -- Public
 ----------------------------------------------------------------------
 
-function ShopBuilder.Build(owner: Player, plot: PlotRef, menuRows: { Props.MenuRow }): BuildResult
+function ShopBuilder.Build(owner: Player, plot: PlotRef, menuRows: { Props.MenuRow }, layout: { FurnitureConfig.Placement }): BuildResult
 	local cfg = ShopConfig.Shop
 	local shopCF = plot.Base.CFrame * CFrame.new(cfg.CenterOffset.X, plot.Base.Size.Y / 2, cfg.CenterOffset.Z)
 
@@ -490,6 +530,7 @@ function ShopBuilder.Build(owner: Player, plot: PlotRef, menuRows: { Props.MenuR
 	model.Name = "Shop_" .. owner.UserId
 	model:SetAttribute("OwnerUserId", owner.UserId)
 	model:SetAttribute("ShopOpen", false)
+	model:SetAttribute("ShopOrigin", shopCF)
 
 	local ctx: Ctx = {
 		at = function(x: number, y: number, z: number): CFrame
@@ -512,11 +553,13 @@ function ShopBuilder.Build(owner: Player, plot: PlotRef, menuRows: { Props.MenuR
 	buildBack(ctx)
 	buildInteriorFinish(ctx)
 
-	for _, stationDef in ShopConfig.Stations do
-		buildStation(ctx, stationDef, owner.UserId)
+	local furniture = Instance.new("Folder")
+	furniture.Name = "Furniture"
+	furniture.Parent = model
+	for order, placement in layout do
+		ShopBuilder.BuildItem(model, placement, order)
 	end
 	buildWaitingArea(ctx)
-	Props.ReceptionDesk(model, ctx.at(8, ctx.floorTop, 8))
 	buildDecor(ctx, menuRows)
 
 	-- Shop control podium (owner-only prompt), turned to face the doorway.

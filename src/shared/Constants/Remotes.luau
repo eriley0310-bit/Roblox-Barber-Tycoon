@@ -18,5 +18,7 @@ return table.freeze({
 		GetTutorial = "GetTutorial", -- client -> server: current tutorial step (or nil)
 		GetEquipment = "GetEquipment", -- client -> server: level of every tool
 		BuyEquipment = "BuyEquipment", -- client -> server: (toolId) buy that tool's next level
+		GetFurniture = "GetFurniture", -- client -> server: the caller's furniture layout
+		EditFurniture = "EditFurniture", -- client -> server: (action, args) Buy / Move / Sell one item
 	}),
 })

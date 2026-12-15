@@ -34,7 +34,7 @@ and business maths, customer state machine, tutorial config, hair strands/fades,
 
 
 ## Manual checklist - M1 customers & haircuts (edge cases, RUN 2026-12-14 unless noted)
-Shop has 1 chair and 3 waiting seats; `MaxCustomersPerShop` = 6.
+Starter shop has 1 chair and 3 waiting seats; customer cap = stations + chairs + 2 = 6.
 
 | # | Scenario | Expected | Result |
 | --- | --- | --- | --- |
@@ -64,5 +64,22 @@ Shop has 1 chair and 3 waiting seats; `MaxCustomersPerShop` = 6.
 | 6 | Rejoin after buying | Levels kept | NOT RUN |
 | 7 | Phone size / gamepad | Store fits and can be used | NOT RUN |
 
+## Manual checklist - M2 build mode (RUN 2026-12-14 through the test bridge unless noted)
+
+| # | Scenario | Expected | Result |
+| --- | --- | --- | --- |
+| 1 | Press B or the BUILD square | Bottom panel with the catalog; grid and red no-build areas on the shop floor | Panel: pass. Grid on screen: NOT SEEN (viewport not rendering) |
+| 2 | Pick Waiting Chair, aim at the floor | Box snaps to the grid, lime when free, red when blocked; R turns it | Pass with real mouse moves (snap cell, lime / red read from the box; on screen NOT SEEN) |
+| 3 | Buy a chair / a second station | Cash drops, toast, item appears, station or seat usable | Pass |
+| 4 | Place on the entrance, staff door or another item | Refused, nothing charged | Pass |
+| 5 | Move an item with a turn | Item rebuilt at the new cell | Pass |
+| 6 | Sell an item / the last station | +50% refund / `FurnitureLastOne` | Pass |
+| 7 | Edit while the shop is open or has customers | `FurnitureShopBusy`, nothing changes | Pass (open) |
+| 8 | Rejoin after editing | Layout kept | Pass (stop and restart Play) |
+| 9 | Open with the extra chair | Customers use it; cap = stations + chairs + 2 | Pass (7) |
+| 10 | Real mouse clicks | Click on a blocked cell does nothing; click on a free cell buys there; click an item selects it (highlight, MOVE / SELL $45); MOVE then click moves it; SELL refunds | Pass (2026-12-14, overhead camera held by the test) |
+| 10b | Touch, gamepad, phone size | Same with tap + PLACE, and A / Y / B | NOT RUN |
+| 11 | Station placed mid-room | Customers and barber still reach it | Customer: pass (walked in and sat, cell (1, 6)). Barber haircut there: NOT RUN |
+
 ## Required scenarios not yet applicable
-Pathfinding failure, furniture blocking, employee removal, campaign expiry: arrive with Phases 3-5.
+Pathfinding failure, employee removal, campaign expiry: arrive with Phases 4-5.

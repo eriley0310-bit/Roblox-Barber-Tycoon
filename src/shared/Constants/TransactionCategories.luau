@@ -11,6 +11,7 @@ return table.freeze({
 		VIP = true,
 		Membership = true,
 		Reward = true, -- quests / achievements / recovery grants
+		FurnitureSale = true, -- part refund when selling furniture in build mode
 	}),
 	Expense = table.freeze({
 		Equipment = true,

@@ -12,6 +12,7 @@ local CONTROLLER_ORDER = {
 	"HairController",
 	"TutorialController",
 	"EquipmentController",
+	"BuildController",
 	"AmbientController",
 }
 

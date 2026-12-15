@@ -143,7 +143,11 @@ local function build(playerGui: PlayerGui)
 
 	local hud = FolkStudUI.hud(playerGui, {
 		name = "FolkHud",
-		buttons = { { label = "GEAR", icon = FolkStudUI.ART.shop, opens = "FolkEquipment", color = FolkStudUI.COLOR.hudShop } },
+		buttons = {
+			{ label = "GEAR", icon = FolkStudUI.ART.shop, opens = "FolkEquipment", color = FolkStudUI.COLOR.hudShop },
+			-- Build mode is not a kit window (no blur, the shop stays in view): BuildController wires this square.
+			{ label = "BUILD", opens = "Build", color = FolkStudUI.COLOR.hudPurple },
+		},
 	})
 
 	FolkStudUI.live(gui, { buy = buy })
