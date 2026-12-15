@@ -12,12 +12,13 @@ local Network = require(Shared.Network.Network)
 local Theme = require(Shared.Constants.Theme)
 
 local InputActions = require(script.Parent.Parent.Input.InputActions)
+local UISounds = require(script.Parent.Parent.UI.UISounds)
+local FolkStudUI = require(script.Parent.Parent.UI.FolkStudUI) :: any
 local ShopController = require(script.Parent.ShopController)
 local StateController = require(script.Parent.StateController)
 
 local UIController = {}
 
-local colors = Theme.Colors
 
 local function create(className: string, props: { [string]: any }, parent: Instance?): any
 	local instance: any = Instance.new(className)
@@ -28,13 +29,6 @@ local function create(className: string, props: { [string]: any }, parent: Insta
 	return instance
 end
 
-local function styleLabel(label: any, size: number, bold: boolean, color: Color3)
-	label.BackgroundTransparency = 1
-	label.Font = if bold then Theme.Fonts.Bold else Theme.Fonts.Regular
-	label.TextSize = size
-	label.TextColor3 = color
-end
-
 -- UI elements populated in Start()
 local scales: { UIScale } = {}
 local cashLabel: TextLabel
@@ -43,46 +37,17 @@ local rankLabel: TextLabel
 local statusLabel: TextLabel
 local customersLabel: TextLabel
 local todayLabel: TextLabel
+local todaySpentLabel: TextLabel
 local toggleButton: TextButton
+local toggleLabel: TextLabel
 local toastFrame: Frame
+local toastPop: UIScale
+local toastIcon: Frame
+local toastGradient: UIGradient
 local toastLabel: TextLabel
 local cashTween: NumberValue
 local toastToken = 0
 local hasState = false
-
-local function addPanelStyle(frame: any)
-	create("UICorner", { CornerRadius = Theme.CornerRadius }, frame)
-	create("UIStroke", { Color = colors.Gold, Transparency = 0.6, Thickness = 1 }, frame)
-end
-
-local function makeChip(parent: Instance, caption: string, valueColor: Color3, order: number): TextLabel
-	local chip = create("Frame", {
-		Name = caption .. "Chip",
-		BackgroundTransparency = 1,
-		Size = UDim2.new(0, 170, 1, 0),
-		LayoutOrder = order,
-	}, parent)
-
-	local captionLabel = create("TextLabel", {
-		Name = "Caption",
-		Size = UDim2.new(1, 0, 0, 16),
-		Position = UDim2.new(0, 0, 0, 8),
-		Text = string.upper(caption),
-		TextXAlignment = Enum.TextXAlignment.Center,
-	}, chip)
-	styleLabel(captionLabel, 12, false, colors.TextMuted)
-
-	local valueLabel = create("TextLabel", {
-		Name = "Value",
-		Size = UDim2.new(1, 0, 0, 28),
-		Position = UDim2.new(0, 0, 0, 24),
-		Text = "...",
-		TextXAlignment = Enum.TextXAlignment.Center,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-	}, chip)
-	styleLabel(valueLabel, 22, true, valueColor)
-	return valueLabel
-end
 
 local function updateScale()
 	local camera = workspace.CurrentCamera
@@ -106,41 +71,51 @@ local function render(state: any)
 	end
 	cashLabel.Text = Format.Money(cashTween.Value)
 
-	reputationLabel.Text = "★ " .. Format.Stars(state.Reputation)
+	reputationLabel.Text = Format.Stars(state.Reputation)
 	rankLabel.Text = state.RankName
 
 	local open: boolean = state.ShopOpen
-	statusLabel.Text = if open then "● SHOP OPEN" else "● SHOP CLOSED"
-	statusLabel.TextColor3 = if open then colors.Success else colors.Danger
-	customersLabel.Text = string.format("Customers in shop: %d", state.CustomersInShop or 0)
-	todayLabel.Text = string.format("Today: +%s  /  -%s", Format.Money(state.DailyRevenue or 0), Format.Money(state.DailyExpenses or 0))
+	local statusPal = if open then FolkStudUI.COLOR.lime else FolkStudUI.COLOR.red
+	statusLabel.Text = if open then "SHOP OPEN" else "SHOP CLOSED"
+	local gradient = statusLabel:FindFirstChildOfClass("UIGradient")
+	if gradient then
+		gradient.Color = ColorSequence.new(statusPal[1], statusPal[2])
+	end
+	customersLabel.Text = string.format("Customers: %d", state.CustomersInShop or 0)
+	todayLabel.Text = "+" .. Format.Money(state.DailyRevenue or 0)
+	todaySpentLabel.Text = "-" .. Format.Money(state.DailyExpenses or 0)
 
-	toggleButton.Text = if open then "Close Shop  [O]" else "Open Shop  [O]"
-	toggleButton.BackgroundColor3 = if open then colors.Danger else colors.Success
+	-- The button shows what it will do: open (lime) while closed, close (red) while open.
+	toggleLabel.Text = if open then "CLOSE SHOP  [O]" else "OPEN SHOP  [O]"
+	FolkStudUI.setButtonColor(toggleButton, if open then FolkStudUI.COLOR.red else FolkStudUI.COLOR.lime)
 end
 
+-- Folk Stud toast: a white sheet that pops in under the top bar. Text colour by kind: lime (success), red
+-- (error), white (info); success also shows the star.
 function UIController.Toast(message: string, kind: string?)
 	toastToken += 1
 	local token = toastToken
+	if kind == "success" then
+		UISounds.Play("Success")
+	elseif kind == "error" then
+		UISounds.Play("Error")
+	end
+	local pal = if kind == "success" then FolkStudUI.COLOR.lime elseif kind == "error" then FolkStudUI.COLOR.red else nil
 	toastLabel.Text = message
-	toastLabel.TextColor3 = if kind == "error" then colors.Danger elseif kind == "success" then colors.Success else colors.Text
+	toastGradient.Color = if pal then ColorSequence.new(pal[1], pal[2]) else ColorSequence.new(Color3.new(1, 1, 1))
+	toastIcon.Visible = kind == "success"
 
 	toastFrame.Visible = true
-	toastFrame.Position = UDim2.new(0.5, 0, 0, 62)
-	toastFrame.BackgroundTransparency = 1
-	toastLabel.TextTransparency = 1
-	local info = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-	TweenService:Create(toastFrame, info, { BackgroundTransparency = 0.05, Position = UDim2.new(0.5, 0, 0, 84) }):Play()
-	TweenService:Create(toastLabel, info, { TextTransparency = 0 }):Play()
+	toastPop.Scale = 0.6
+	TweenService:Create(toastPop, TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
 
-	task.delay(3.5, function()
+	task.delay(3.2, function()
 		if token ~= toastToken then
 			return
 		end
-		local out = TweenInfo.new(0.3)
-		TweenService:Create(toastFrame, out, { BackgroundTransparency = 1 }):Play()
-		TweenService:Create(toastLabel, out, { TextTransparency = 1 }):Play()
-		task.wait(0.3)
+		local out = TweenService:Create(toastPop, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.In), { Scale = 0 })
+		out:Play()
+		out.Completed:Wait()
 		if token == toastToken then
 			toastFrame.Visible = false
 		end
@@ -159,99 +134,89 @@ local function build()
 
 	cashTween = create("NumberValue", { Name = "CashTween", Value = 0 }, gui)
 
-	-- Top bar -------------------------------------------------------
-	local topBar = create("Frame", {
-		Name = "TopBar",
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 10),
-		Size = UDim2.new(0, 540, 0, 56),
-		BackgroundColor3 = colors.Background,
-		BackgroundTransparency = 0.05,
-	}, gui)
-	addPanelStyle(topBar)
-	create("UIListLayout", {
-		FillDirection = Enum.FillDirection.Horizontal,
-		HorizontalAlignment = Enum.HorizontalAlignment.Center,
-		VerticalAlignment = Enum.VerticalAlignment.Center,
-		SortOrder = Enum.SortOrder.LayoutOrder,
-		Padding = UDim.new(0, 6),
-	}, topBar)
+	-- Top bar: the Folk Stud white sheet as a bar; lime money, the star with gold reputation, purple rank ---
+	local topBar, row = FolkStudUI.sheet(gui, "TopBar", 20, 4)
+	topBar.AnchorPoint = Vector2.new(0.5, 0)
+	topBar.Position = UDim2.new(0.5, 0, 0, 10)
 	table.insert(scales, create("UIScale", {}, topBar))
 
-	cashLabel = makeChip(topBar, "Cash", colors.Gold, 1)
-	reputationLabel = makeChip(topBar, "Reputation", colors.Text, 2)
-	rankLabel = makeChip(topBar, "Rank", colors.Text, 3)
-	rankLabel.TextSize = 16
+	local cashHolder
+	cashHolder, cashLabel = FolkStudUI.label(row, "Cash", "$0", 40, FolkStudUI.COLOR.lime[1], FolkStudUI.COLOR.lime[2])
+	cashHolder.LayoutOrder = 1
+	create("Frame", { Name = "Gap1", LayoutOrder = 2, Size = UDim2.fromOffset(6, 1), BackgroundTransparency = 1 }, row)
+	FolkStudUI.icon(row, "ReputationIcon", FolkStudUI.ART.star, 38).LayoutOrder = 3
+	local repHolder
+	repHolder, reputationLabel = FolkStudUI.label(row, "Reputation", "0.0", 32, FolkStudUI.COLOR.gold[1], FolkStudUI.COLOR.gold[2])
+	repHolder.LayoutOrder = 4
+	create("Frame", { Name = "Gap2", LayoutOrder = 5, Size = UDim2.fromOffset(6, 1), BackgroundTransparency = 1 }, row)
+	local rankHolder
+	rankHolder, rankLabel = FolkStudUI.label(row, "Rank", "", 26, FolkStudUI.COLOR.hudPurple[1], FolkStudUI.COLOR.hudPurple[2])
+	rankHolder.LayoutOrder = 6
 
 	cashTween.Changed:Connect(function(value: number)
 		cashLabel.Text = Format.Money(value)
 	end)
 
-	-- Shop status panel --------------------------------------------
-	local panel = create("Frame", {
-		Name = "ShopPanel",
-		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.new(0, 16, 1, -16),
-		Size = UDim2.new(0, 270, 0, 150),
-		BackgroundColor3 = colors.Background,
-		BackgroundTransparency = 0.05,
-	}, gui)
-	addPanelStyle(panel)
-	create("UIPadding", {
-		PaddingTop = UDim.new(0, Theme.Padding),
-		PaddingBottom = UDim.new(0, Theme.Padding),
-		PaddingLeft = UDim.new(0, Theme.Padding),
-		PaddingRight = UDim.new(0, Theme.Padding),
-	}, panel)
-	create("UIListLayout", {
-		SortOrder = Enum.SortOrder.LayoutOrder,
-		Padding = UDim.new(0, 6),
-	}, panel)
+	-- Shop status panel: the same white Folk Stud sheet, stacked; a chunky kit button opens / closes ---
+	local panel, stack = FolkStudUI.sheet(gui, "ShopPanel", 14, 8, true)
+	panel.AnchorPoint = Vector2.new(0, 1)
+	panel.Position = UDim2.new(0, 16, 1, -22)
 	local panelScale = create("UIScale", {}, panel)
 	panelScale.Name = "PanelScale"
 	table.insert(scales, panelScale)
-	-- Anchor the scaled panel to its bottom-left corner.
-	panel.AnchorPoint = Vector2.new(0, 1)
 
-	statusLabel = create("TextLabel", { Size = UDim2.new(1, 0, 0, 22), Text = "● SHOP CLOSED", TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = 1 }, panel)
-	styleLabel(statusLabel, 18, true, colors.Danger)
+	local statusHolder
+	statusHolder, statusLabel = FolkStudUI.label(stack, "Status", "SHOP CLOSED", 30, FolkStudUI.COLOR.red[1], FolkStudUI.COLOR.red[2])
+	statusHolder.LayoutOrder = 1
+	local customersHolder
+	customersHolder, customersLabel = FolkStudUI.label(stack, "Customers", "Customers: 0", 18)
+	customersHolder.LayoutOrder = 2
 
-	customersLabel = create("TextLabel", { Size = UDim2.new(1, 0, 0, 18), Text = "Customers in shop: 0", TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = 2 }, panel)
-	styleLabel(customersLabel, 14, false, colors.Text)
+	local todayRow = create("Frame", { Name = "Today", LayoutOrder = 3, AutomaticSize = Enum.AutomaticSize.XY, Size = UDim2.new(), BackgroundTransparency = 1 }, stack)
+	create("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8) }, todayRow)
+	FolkStudUI.label(todayRow, "Caption", "Today", 18).LayoutOrder = 1
+	local earnedHolder, spentHolder
+	earnedHolder, todayLabel = FolkStudUI.label(todayRow, "Earned", "+$0", 18, FolkStudUI.COLOR.lime[1], FolkStudUI.COLOR.lime[2])
+	earnedHolder.LayoutOrder = 2
+	spentHolder, todaySpentLabel = FolkStudUI.label(todayRow, "Spent", "-$0", 18, FolkStudUI.COLOR.red[1], FolkStudUI.COLOR.red[2])
+	spentHolder.LayoutOrder = 3
 
-	todayLabel = create("TextLabel", { Size = UDim2.new(1, 0, 0, 18), Text = "Today: +$0  /  -$0", TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = 3 }, panel)
-	styleLabel(todayLabel, 14, false, colors.TextMuted)
-
-	toggleButton = create("TextButton", {
-		Name = "ToggleShopButton",
-		Size = UDim2.new(1, 0, 0, Theme.MinTouchTarget + 4),
-		Text = "Open Shop  [O]",
-		AutoButtonColor = true,
-		Selectable = true,
-		BackgroundColor3 = colors.Success,
-		LayoutOrder = 4,
-	}, panel)
-	styleLabel(toggleButton, 18, true, colors.Text)
-	toggleButton.BackgroundTransparency = 0
-	create("UICorner", { CornerRadius = UDim.new(0, 10) }, toggleButton)
+	create("Frame", { Name = "Gap", LayoutOrder = 4, Size = UDim2.fromOffset(1, 4), BackgroundTransparency = 1 }, stack)
+	toggleButton, toggleLabel = FolkStudUI.layoutButton(stack, "ToggleShopButton", "OPEN SHOP  [O]", 250, Theme.MinTouchTarget + 10, FolkStudUI.COLOR.lime, 24)
+	;(toggleButton.Parent :: Frame).LayoutOrder = 5
+	toggleButton.Selectable = true
 	toggleButton.Activated:Connect(function()
 		ShopController.ToggleShop()
 	end)
 
 	-- Toast ---------------------------------------------------------
+	-- Own ScreenGui above every menu (the Folk Stud windows use DisplayOrder 40), so purchase messages show.
+	local toastGui = create("ScreenGui", {
+		Name = "ToastUI",
+		ResetOnSpawn = false,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		DisplayOrder = 60,
+		ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets,
+	}, playerGui)
+	-- toastFrame keeps the screen-fit scale; the sheet inside it pops with its own UIScale.
 	toastFrame = create("Frame", {
 		Name = "Toast",
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 84),
-		Size = UDim2.new(0, 460, 0, 44),
-		BackgroundColor3 = colors.Background,
+		Position = UDim2.new(0.5, 0, 0, 86),
+		AutomaticSize = Enum.AutomaticSize.XY,
+		Size = UDim2.new(),
 		BackgroundTransparency = 1,
 		Visible = false,
-	}, gui)
-	addPanelStyle(toastFrame)
+	}, toastGui)
 	table.insert(scales, create("UIScale", {}, toastFrame))
-	toastLabel = create("TextLabel", { Size = UDim2.fromScale(1, 1), Text = "", TextTransparency = 1, TextWrapped = true }, toastFrame)
-	styleLabel(toastLabel, 16, true, colors.Text)
+	local toastSheet, toastRow = FolkStudUI.sheet(toastFrame, "Sheet", 18, 4)
+	toastPop = create("UIScale", { Name = "Pop" }, toastSheet)
+	toastIcon = FolkStudUI.icon(toastRow, "Icon", FolkStudUI.ART.star, 34)
+	toastIcon.LayoutOrder = 1
+	local toastHolder
+	toastHolder, toastLabel = FolkStudUI.label(toastRow, "Message", "", 24, Color3.new(1, 1, 1))
+	toastHolder.LayoutOrder = 2
+	toastGradient = toastLabel:FindFirstChildOfClass("UIGradient") :: UIGradient
 end
 
 function UIController.Init() end

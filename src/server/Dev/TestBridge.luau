@@ -16,6 +16,7 @@ local Services = script.Parent.Parent.Services
 local CustomerService = require(Services.CustomerService)
 local DataService = require(Services.DataService)
 local EconomyService = require(Services.EconomyService)
+local EquipmentService = require(Services.EquipmentService)
 local HaircutService = require(Services.HaircutService)
 local QueueService = require(Services.QueueService)
 local ShopService = require(Services.ShopService)
@@ -190,6 +191,25 @@ local commands: { [string]: (...any) -> any } = {
 	end,
 	Spend = function(userId, amount, key)
 		return table.pack(EconomyService.Spend(playerFor(userId), amount, "Equipment", "test", key))
+	end,
+	Equipment = function(userId)
+		return EquipmentService.GetLevels(playerFor(userId))
+	end,
+	BuyEquipment = function(userId, toolId)
+		return table.pack(EquipmentService.Purchase(playerFor(userId), toolId))
+	end,
+	-- Removes every bought upgrade (back to starter gear). No refund: pair with Earn to restore cash.
+	ResetEquipment = function(userId)
+		local player = playerFor(userId)
+		local data = DataService.GetData(player)
+		assert(data, "not loaded")
+		for i = #data.OwnedEquipment, 1, -1 do
+			if string.match(data.OwnedEquipment[i], "_%d+$") then
+				table.remove(data.OwnedEquipment, i)
+			end
+		end
+		DataService.MarkDirty(player)
+		return EquipmentService.GetLevels(player)
 	end,
 	UnitTests = function()
 		return table.pack(UnitTests.Run())

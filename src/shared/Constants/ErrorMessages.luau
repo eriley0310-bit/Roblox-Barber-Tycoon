@@ -12,6 +12,9 @@ local messages: { [string]: string } = {
 	AlreadyCutting = "Finish your current haircut first.",
 	TooFar = "Move closer to the station.",
 	SessionInvalid = "That haircut is no longer active.",
+	UnknownEquipment = "That equipment isn't sold here.",
+	EquipmentMaxed = "That tool is already at the top level.",
+	DuplicatePayment = "That purchase already went through.",
 	Unknown = "Something went wrong. Please try again.",
 }
 

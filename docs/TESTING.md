@@ -52,5 +52,17 @@ Shop has 1 chair and 3 waiting seats; `MaxCustomersPerShop` = 6.
 | 12 | Bad amounts (0, -5, 1.5, NaN, 1e12, inf) and overspend | `InvalidAmount` / `InsufficientFunds` | Pass |
 | 13 | Client exploits (wrong/old session ids, junk values, 40-hit burst, Skip on required steps) | Ignored, rate limited, no errors | Pass (fake-player agent run) |
 
+## Manual checklist - M2 equipment store (RUN 2026-12-14 unless noted)
+
+| # | Scenario | Expected | Result |
+| --- | --- | --- | --- |
+| 1 | Click GEAR on the left rail | Store pops open with Cutting / Styling tabs, one row per tool at LV 1/3 | Pass |
+| 2 | Buy a tool you can afford | Cash drops by the price, toast, row shows the next level and price | Pass (Clippers Pro, $350) |
+| 3 | Buy a tool you can't afford | "You don't have enough cash" toast above the store, nothing changes | Pass |
+| 4 | Buy past level 3 | `EquipmentMaxed`, row shows flat MAXED! | NOT RUN (unit test covers the maths) |
+| 5 | Haircut with an upgraded tool | That tool's stages have a wider zone and slower bar; other stages unchanged | Pass (0.364 vs 0.28) |
+| 6 | Rejoin after buying | Levels kept | NOT RUN |
+| 7 | Phone size / gamepad | Store fits and can be used | NOT RUN |
+
 ## Required scenarios not yet applicable
 Pathfinding failure, furniture blocking, employee removal, campaign expiry: arrive with Phases 3-5.

@@ -23,10 +23,12 @@ local BusinessMath = require(Shared.Utilities.BusinessMath)
 local Format = require(Shared.Utilities.Format)
 local Signal = require(Shared.Utilities.Signal)
 local Validate = require(Shared.Utilities.Validate)
+local EquipmentMath = require(Shared.Utilities.EquipmentMath)
 
 local CustomerService = require(script.Parent.CustomerService)
 local DataService = require(script.Parent.DataService)
 local EconomyService = require(script.Parent.EconomyService)
+local EquipmentService = require(script.Parent.EquipmentService)
 local RateLimiter = require(script.Parent.RateLimiter)
 local ReputationService = require(script.Parent.ReputationService)
 local ShopService = require(script.Parent.ShopService)
@@ -46,6 +48,7 @@ type Session = {
 	Hits: { number },
 	WrongTools: number,
 	OptionalDone: boolean,
+	EquipmentQuality: number, -- average quality of the tools this cut uses, fixed at the start
 	StartedAt: number,
 	LastHitAt: number,
 	Ended: boolean,
@@ -152,11 +155,19 @@ local function unlockBarber(session: Session)
 	end
 end
 
-local function stagePayload(stages: { HaircutConfig.Stage }): { any }
+-- Each stage carries its own timing: the service's difficulty, scaled by the level of that stage's tool.
+local function stagePayload(player: Player, stages: { HaircutConfig.Stage }, difficulty: number): { any }
 	local list = {}
 	for _, stage in stages do
 		local tool = HaircutConfig.ToolsById[stage.Tool]
+		local zoneWidth, sweepPeriod = EquipmentMath.Timing(
+			HaircutConfig.Timing.ZoneWidth[difficulty],
+			HaircutConfig.Timing.SweepPeriod[difficulty],
+			EquipmentService.GetLevel(player, stage.Tool)
+		)
 		table.insert(list, {
+			ZoneWidth = zoneWidth,
+			SweepPeriod = sweepPeriod,
 			Hint = tool.Hint,
 			Tool = tool.Id, -- shown to the player: the challenge is the timing, not guessing the tool
 			ToolName = tool.Name,
@@ -165,6 +176,14 @@ local function stagePayload(stages: { HaircutConfig.Stage }): { any }
 		})
 	end
 	return list
+end
+
+local function equipmentQuality(player: Player, stages: { HaircutConfig.Stage }): number
+	local total = 0
+	for _, stage in stages do
+		total += EquipmentMath.Quality(EquipmentService.GetLevel(player, stage.Tool))
+	end
+	return if #stages > 0 then total / #stages else EquipmentMath.Quality(1)
 end
 
 local function sendUpdate(session: Session, kind: string, extra: { [string]: any }?)
@@ -251,7 +270,7 @@ local function complete(session: Session)
 	local priceRatio = price / math.max(customer.BasePrice, 1)
 	local breakdown = BusinessMath.Satisfaction({
 		Accuracy = accuracy,
-		EquipmentQuality = cfg.DefaultEquipmentQuality,
+		EquipmentQuality = session.EquipmentQuality,
 		OptionalDone = session.OptionalDone,
 		Expectation = customer.Category.Expectation,
 		SatisfactionPotential = session.Service.SatisfactionPotential,
@@ -362,6 +381,7 @@ function HaircutService.RequestStart(player: Player, station: StationService.Sta
 		Hits = {},
 		WrongTools = 0,
 		OptionalDone = false,
+		EquipmentQuality = equipmentQuality(player, stages),
 		StartedAt = os.clock(),
 		LastHitAt = 0,
 		Ended = false,
@@ -385,8 +405,9 @@ function HaircutService.RequestStart(player: Player, station: StationService.Sta
 		CustomerName = customer.Name,
 		CategoryName = customer.Category.Name,
 		Price = customer.Price,
-		Stages = stagePayload(stages),
+		Stages = stagePayload(player, stages, difficulty),
 		Tray = tray,
+		-- Fallbacks only: each stage has its own timing.
 		SweepPeriod = HaircutConfig.Timing.SweepPeriod[difficulty],
 		ZoneWidth = HaircutConfig.Timing.ZoneWidth[difficulty],
 		MinHitInterval = HaircutConfig.Timing.MinHitInterval,

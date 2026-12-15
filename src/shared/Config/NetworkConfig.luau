@@ -9,5 +9,7 @@ return table.freeze({
 		HaircutAction = table.freeze({ Max = 25, Window = 3 }),
 		StationPrompt = table.freeze({ Max = 4, Window = 2 }),
 		GreetPrompt = table.freeze({ Max = 6, Window = 3 }),
+		GetEquipment = table.freeze({ Max = 10, Window = 10 }),
+		BuyEquipment = table.freeze({ Max = 6, Window = 5 }),
 	}),
 })
